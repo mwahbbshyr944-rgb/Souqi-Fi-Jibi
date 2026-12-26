@@ -14,7 +14,16 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
+      - name: Cache Robolectric & Maven artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.robolectric
+          key: ${{ runner.os }}-robolectric-sdk36-v1
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
@@ -23,10 +32,15 @@ jobs:
           chmod +x ./gradlew
           for i in 1 2 3; do
             ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache && exit 0
-            echo "Attempt $i failed (e.g. Maven Central 429 rate limit). Retrying in 20s..."
-            sleep 20
+            echo "Attempt $i failed. Checking if transient download error..."
+            sleep 15
           done
           exit 1
+      - name: Print failing test details
+        if: failure()
+        run: |
+          echo "=== Test XML Results ==="
+          cat app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null || echo "No XML test results found"
 
   backend-typecheck:
     runs-on: ubuntu-latest
