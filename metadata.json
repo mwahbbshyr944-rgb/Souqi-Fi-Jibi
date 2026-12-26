@@ -1,0 +1,6 @@
+{
+  "name": "سوقي في جيبي",
+  "description": "سوقي في جيبي (سوقي | SOUQI FI JEEBI) — سوق مبوّب وتجارة سوداني (RTL/SDG) مع محفظة إلكترونية، مراجعة إيصالات بنكك، صلاحيات RBAC، ولوحة إدارة مالية وسجل تدقيق.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

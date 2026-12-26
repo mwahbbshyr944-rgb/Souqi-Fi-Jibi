@@ -1,0 +1,29 @@
+{
+  "name": "سوقي في جيبي — SOUQI FI JEEBI",
+  "short_name": "سوقي",
+  "description": "سوق مبوّب وتجارة سوداني (RTL/SDG) مع محفظة إلكترونية وإيصالات بنكك.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1D6442",
+  "theme_color": "#085C45",
+  "icons": [
+    {
+      "src": "/assets/brand/icon-emblem-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/brand/icon-emblem-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/brand/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
