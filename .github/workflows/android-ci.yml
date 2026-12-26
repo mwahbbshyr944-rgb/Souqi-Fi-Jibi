@@ -5,6 +5,7 @@ on:
     branches: [ "main", "master" ]
   pull_request:
     branches: [ "main", "master" ]
+  workflow_dispatch:
 
 jobs:
   android-test:
@@ -27,6 +28,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+      - name: Ensure debug keystore exists on CI runner
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Run unit & atomic transaction tests
         run: |
           chmod +x ./gradlew
@@ -41,6 +50,15 @@ jobs:
         run: |
           echo "=== Test XML Results ==="
           cat app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null || echo "No XML test results found"
+      - name: Build installable debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: souqi-fi-jeebi-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
 
   backend-typecheck:
     runs-on: ubuntu-latest
