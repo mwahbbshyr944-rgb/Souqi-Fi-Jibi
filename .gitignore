@@ -17,3 +17,11 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+.build-outputs/
+.aistudio/
+**/build/
+*.apk
+*.aab
+backend_blueprint/node_modules/
+backend_blueprint/dist/
+backend_blueprint/.env

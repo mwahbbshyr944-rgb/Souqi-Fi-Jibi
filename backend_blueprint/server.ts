@@ -173,7 +173,7 @@ app.post(
   '/api/v1/payments/receipts/:id/upload',
   asyncHandler(async (req, res) => {
     const actor = requireAuth(req);
-    const receiptId = req.params.id;
+    const receiptId = String(req.params.id);
     const { receiptS3Key, receiptSha256 } = req.body;
     if (!receiptS3Key || !receiptSha256) {
       throw new HttpError(422, 'VALIDATION_ERROR', 'receiptS3Key and receiptSha256 required');
@@ -229,14 +229,15 @@ app.post(
   asyncHandler(async (req, res) => {
     const actor = requireAuth(req);
     const idempotencyKey = requireIdempotencyKey(req);
+    const requestId = String(req.params.id);
     const payload = await approveReceiptTx({
-      requestId: req.params.id,
+      requestId,
       actor,
       idempotencyKey,
       overrideAmountSdg: req.body.overrideAmountSdg,
       reviewNote: req.body.reviewNote,
     });
-    broadcastEvent('receipt.approved', { id: req.params.id, balanceCached: payload.balanceCached });
+    broadcastEvent('receipt.approved', { id: requestId, balanceCached: payload.balanceCached });
     res.json(payload);
   })
 );
@@ -246,13 +247,14 @@ app.post(
   asyncHandler(async (req, res) => {
     const actor = requireAuth(req);
     const idempotencyKey = requireIdempotencyKey(req);
+    const requestId = String(req.params.id);
     const payload = await rejectReceiptTx({
-      requestId: req.params.id,
+      requestId,
       actor,
       reason: String(req.body.reason || ''),
       idempotencyKey,
     });
-    broadcastEvent('receipt.rejected', { id: req.params.id });
+    broadcastEvent('receipt.rejected', { id: requestId });
     res.json(payload);
   })
 );

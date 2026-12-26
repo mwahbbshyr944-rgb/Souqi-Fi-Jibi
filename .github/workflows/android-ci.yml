@@ -16,8 +16,17 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Run unit & atomic transaction tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: |
+          chmod +x ./gradlew
+          for i in 1 2 3; do
+            ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache && exit 0
+            echo "Attempt $i failed (e.g. Maven Central 429 rate limit). Retrying in 20s..."
+            sleep 20
+          done
+          exit 1
 
   backend-typecheck:
     runs-on: ubuntu-latest
