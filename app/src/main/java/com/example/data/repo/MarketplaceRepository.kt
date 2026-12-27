@@ -4,32 +4,37 @@ import androidx.room.withTransaction
 import com.example.data.db.AppSettingEntity
 import com.example.data.db.AuditLogEntity
 import com.example.data.db.CategoryEntity
+import com.example.data.db.ChatMessageEntity
+import com.example.data.db.ChatThreadEntity
 import com.example.data.db.ConversationEntity
 import com.example.data.db.DalalDatabase
 import com.example.data.db.IdempotencyKeyEntity
+import com.example.data.db.ListingBoostEntity
 import com.example.data.db.ListingEntity
 import com.example.data.db.ListingImageEntity
-import com.example.data.db.ListingPromotionEntity
 import com.example.data.db.LocationEntity
 import com.example.data.db.MessageEntity
-import com.example.data.db.PackageEntity
+import com.example.data.db.NotificationDeliveryEntity
 import com.example.data.db.PaymentRequestEntity
 import com.example.data.db.ReportEntity
 import com.example.data.db.SeedData
+import com.example.data.db.SubscriptionEntity
+import com.example.data.db.SubscriptionPlanEntity
 import com.example.data.db.UserEntity
-import com.example.data.db.UserSubscriptionEntity
-import com.example.data.db.WalletEntity
-import com.example.data.db.WalletLedgerEntity
+import com.example.data.model.AdminSession
 import com.example.data.model.ListingStatus
-import com.example.data.model.PackageType
+import com.example.data.model.PaymentChannel
 import com.example.data.model.PaymentStatus
 import com.example.data.model.Permissions
+import com.example.data.model.PlanKind
 import com.example.data.model.TxResult
 import com.example.data.model.UserRole
 import com.example.data.model.formatSdg
 import com.example.data.util.ImageCompressor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
 
 data class DraftImageItem(
@@ -43,23 +48,35 @@ class MarketplaceRepository(private val db: DalalDatabase) {
     val users: Flow<List<UserEntity>> = db.userDao().observeAll()
     val categories: Flow<List<CategoryEntity>> = db.catalogDao().observeCategories()
     val locations: Flow<List<LocationEntity>> = db.catalogDao().observeLocations()
-    val packages: Flow<List<PackageEntity>> = db.catalogDao().observePackages()
+    val plans: Flow<List<SubscriptionPlanEntity>> = db.catalogDao().observePlans()
     val listings: Flow<List<ListingEntity>> = db.listingDao().observeAll()
     val conversations: Flow<List<ConversationEntity>> = db.chatDao().observeConversations()
-    val paymentRequests: Flow<List<PaymentRequestEntity>> = db.financeDao().observeAllPaymentRequests()
-    val allLedger: Flow<List<WalletLedgerEntity>> = db.financeDao().observeAllLedger()
-    val allWallets: Flow<List<WalletEntity>> = db.financeDao().observeAllWallets()
-    val promotions: Flow<List<ListingPromotionEntity>> = db.financeDao().observePromotions()
+    val allChatThreads: Flow<List<ChatThreadEntity>> = db.subscriptionChatDao().observeAllThreads()
+    val paymentRequests: Flow<List<PaymentRequestEntity>> = db.subscriptionChatDao().observeAllPaymentRequests()
+    val subscriptions: Flow<List<SubscriptionEntity>> = db.subscriptionChatDao().observeAllSubscriptions()
+    val boosts: Flow<List<ListingBoostEntity>> = db.subscriptionChatDao().observeAllBoosts()
+    val notificationDeliveries: Flow<List<NotificationDeliveryEntity>> = db.subscriptionChatDao().observeDeliveries()
     val reports: Flow<List<ReportEntity>> = db.adminDao().observeReports()
     val auditLogs: Flow<List<AuditLogEntity>> = db.adminDao().observeAuditLogs()
     val settings: Flow<List<AppSettingEntity>> = db.adminDao().observeSettings()
 
-    fun observeWallet(userId: String): Flow<WalletEntity?> = db.financeDao().observeWallet(userId)
-    fun observeLedger(userId: String): Flow<List<WalletLedgerEntity>> = db.financeDao().observeLedger(userId)
-    fun observeUserPayments(userId: String): Flow<List<PaymentRequestEntity>> = db.financeDao().observeUserPaymentRequests(userId)
-    fun observeUserSubscriptions(userId: String): Flow<List<UserSubscriptionEntity>> = db.financeDao().observeUserSubscriptions(userId)
-    fun observeMessages(conversationId: String): Flow<List<MessageEntity>> = db.chatDao().observeMessages(conversationId)
-    fun observeListingImages(listingId: String): Flow<List<ListingImageEntity>> = db.listingDao().observeImagesForListing(listingId)
+    fun observeThreadForUser(userId: String): Flow<ChatThreadEntity?> =
+        db.subscriptionChatDao().observeThreadForUser(userId)
+
+    fun observeThreadMessages(threadId: String): Flow<List<ChatMessageEntity>> =
+        db.subscriptionChatDao().observeThreadMessages(threadId)
+
+    fun observeUserPayments(userId: String): Flow<List<PaymentRequestEntity>> =
+        db.subscriptionChatDao().observeUserPaymentRequests(userId)
+
+    fun observeUserSubscriptions(userId: String): Flow<List<SubscriptionEntity>> =
+        db.subscriptionChatDao().observeUserSubscriptions(userId)
+
+    fun observeMessages(conversationId: String): Flow<List<MessageEntity>> =
+        db.chatDao().observeMessages(conversationId)
+
+    fun observeListingImages(listingId: String): Flow<List<ListingImageEntity>> =
+        db.listingDao().observeImagesForListing(listingId)
 
     suspend fun ensureSeeded() {
         val existingUsers = db.userDao().observeAll().first()
@@ -69,437 +86,710 @@ class MarketplaceRepository(private val db: DalalDatabase) {
             db.userDao().insertAll(SeedData.users(now))
             db.catalogDao().insertCategories(SeedData.categories())
             db.catalogDao().insertLocations(SeedData.locations())
-            db.catalogDao().insertPackages(SeedData.packages())
+            db.catalogDao().insertPlans(SeedData.plans())
             db.listingDao().insertAll(SeedData.listings(now))
             db.listingDao().insertImages(SeedData.listingImages())
             db.chatDao().insertConversations(SeedData.conversations(now))
             db.chatDao().insertMessages(SeedData.messages(now))
-            SeedData.wallets(now).forEach { db.financeDao().upsertWallet(it) }
-            db.financeDao().insertLedgerSeed(SeedData.ledger(now))
-            db.financeDao().insertPaymentRequestsSeed(SeedData.paymentRequests(now))
+            db.subscriptionChatDao().insertThreadsSeed(SeedData.chatThreads(now))
+            db.subscriptionChatDao().insertPaymentRequestsSeed(SeedData.paymentRequests(now))
+            db.subscriptionChatDao().insertThreadMessagesSeed(SeedData.chatMessages(now))
+            db.subscriptionChatDao().insertDeliveriesSeed(SeedData.notificationDeliveries(now))
             db.adminDao().insertReports(SeedData.reports(now))
             db.adminDao().insertAuditLogsSeed(SeedData.auditLogs(now))
             db.adminDao().insertSettingsSeed(SeedData.settings())
         }
     }
 
+    // =========================================================================
+    // Admin Setup / Login / Refresh / Logout (Zero hardcoded passwords)
+    // =========================================================================
+    suspend fun needsAdminSetup(): Boolean = db.userDao().countAdminsWithPassword() == 0
+
+    suspend fun setupAdminAccount(
+        email: String,
+        fullName: String,
+        password: String,
+    ): TxResult<AdminSession> {
+        val cleanEmail = email.trim().lowercase()
+        if (!cleanEmail.contains("@") || password.length < 8) {
+            return TxResult.Error(422, "INVALID_INPUT", "أدخل بريداً إلكترونياً صالحاً وكلمة مرور لا تقل عن 8 أحرف.")
+        }
+        return db.withTransaction {
+            if (db.userDao().countAdminsWithPassword() > 0) {
+                return@withTransaction TxResult.Error(409, "ADMIN_EXISTS", "تم إعداد حساب المدير مسبقاً.")
+            }
+            val now = System.currentTimeMillis()
+            val perms = listOf(
+                Permissions.PAYMENTS_REVIEW,
+                Permissions.THREADS_REVIEW,
+                Permissions.PLANS_MANAGE,
+                Permissions.AUDIT_EXPORT,
+                Permissions.LISTINGS_MODERATE,
+                Permissions.SETTINGS_MANAGE,
+            )
+            val existingAdmin = db.userDao().getById("u_admin")
+            val admin = (existingAdmin ?: UserEntity(
+                id = "u_admin",
+                fullName = fullName.ifBlank { "مدير النظام" },
+                phone = "",
+                email = cleanEmail,
+                passwordHash = null,
+                role = UserRole.ADMIN.code,
+                permissionsCsv = perms.joinToString(","),
+                joinedAt = now,
+            )).copy(
+                fullName = fullName.ifBlank { existingAdmin?.fullName ?: "مدير النظام" },
+                email = cleanEmail,
+                passwordHash = hashPassword(password),
+                role = UserRole.ADMIN.code,
+                permissionsCsv = perms.joinToString(","),
+            )
+            db.userDao().upsert(admin)
+            db.adminDao().appendAuditLog(
+                AuditLogEntity(
+                    id = "aud_${UUID.randomUUID().toString().take(8)}",
+                    actorId = admin.id,
+                    actorName = admin.fullName,
+                    actorRole = admin.role,
+                    action = "admin.setup",
+                    targetType = "auth",
+                    targetId = admin.id,
+                    detailsAr = "إعداد حساب المدير الأول ($cleanEmail)",
+                    createdAt = now,
+                ),
+            )
+            TxResult.Success(201, createAdminSession(admin, now), "تم إعداد حساب المدير وتسجيل الدخول بنجاح.")
+        }
+    }
+
+    suspend fun loginAdmin(email: String, password: String): TxResult<AdminSession> {
+        val cleanEmail = email.trim().lowercase()
+        val now = System.currentTimeMillis()
+        if (cleanEmail.isEmpty() || password.isEmpty()) {
+            return TxResult.Error(422, "MISSING_CREDENTIALS", "البريد الإلكتروني وكلمة المرور مطلوبان.")
+        }
+        val user = db.userDao().findByEmail(cleanEmail)
+        val isAdminRole = user != null && (user.role == UserRole.ADMIN.code || user.role == UserRole.MODERATOR.code)
+        val verified = user != null && isAdminRole && user.passwordHash != null && verifyPassword(password, user.passwordHash)
+
+        db.adminDao().appendAuditLog(
+            AuditLogEntity(
+                id = "aud_${UUID.randomUUID().toString().take(8)}",
+                actorId = user?.id,
+                actorName = if (verified) user!!.fullName else cleanEmail,
+                actorRole = user?.role ?: "unknown",
+                action = if (verified) "admin.login.success" else "admin.login.failed",
+                targetType = "auth",
+                targetId = user?.id ?: cleanEmail,
+                detailsAr = if (verified) {
+                    "تسجيل دخول ناجح إلى لوحة الإدارة ($cleanEmail)"
+                } else {
+                    "محاولة دخول فاشلة إلى لوحة الإدارة ($cleanEmail)"
+                },
+                createdAt = now,
+            ),
+        )
+
+        if (!verified || user == null) {
+            return TxResult.Error(401, "INVALID_CREDENTIALS", "بيانات الدخول غير صحيحة أو الحساب لا يملك صلاحية الإدارة.")
+        }
+        return TxResult.Success(200, createAdminSession(user, now), "تم تسجيل الدخول بنجاح.")
+    }
+
+    suspend fun refreshAdminSession(current: AdminSession): TxResult<AdminSession> {
+        val user = db.userDao().getById(current.userId)
+            ?: return TxResult.Error(401, "SESSION_INVALID", "الجلسة غير صالحة.")
+        val now = System.currentTimeMillis()
+        db.adminDao().appendAuditLog(
+            AuditLogEntity(
+                id = "aud_${UUID.randomUUID().toString().take(8)}",
+                actorId = user.id,
+                actorName = user.fullName,
+                actorRole = user.role,
+                action = "admin.session.refresh",
+                targetType = "auth",
+                targetId = user.id,
+                detailsAr = "تجديد وتدوير جلسة الإدارة بنجاح.",
+                createdAt = now,
+            ),
+        )
+        return TxResult.Success(200, createAdminSession(user, now), "تم تجديد الجلسة بنجاح.")
+    }
+
+    suspend fun logoutAdmin(session: AdminSession?) {
+        if (session == null) return
+        val now = System.currentTimeMillis()
+        db.adminDao().appendAuditLog(
+            AuditLogEntity(
+                id = "aud_${UUID.randomUUID().toString().take(8)}",
+                actorId = session.userId,
+                actorName = session.fullName,
+                actorRole = session.role,
+                action = "admin.logout",
+                targetType = "auth",
+                targetId = session.userId,
+                detailsAr = "تسجيل خروج آمن من لوحة الإدارة.",
+                createdAt = now,
+            ),
+        )
+    }
+
+    private fun createAdminSession(user: UserEntity, nowMs: Long): AdminSession {
+        val perms = user.permissionsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val tokenId = UUID.randomUUID().toString().replace("-", "").take(12)
+        return AdminSession(
+            userId = user.id,
+            fullName = user.fullName,
+            email = user.email.orEmpty(),
+            role = user.role,
+            permissions = perms,
+            tokenPreview = "jwt_${tokenId}…",
+            issuedAtMs = nowMs,
+            expiresAtMs = nowMs + 3_600_000L,
+        )
+    }
+
+    private fun hashPassword(plain: String): String {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        val digest = sha256Hex("$salt:$plain")
+        return "sha256s:$salt:$digest"
+    }
+
+    private fun verifyPassword(plain: String, stored: String): Boolean {
+        val parts = stored.split(":")
+        if (parts.size != 3 || parts[0] != "sha256s") return false
+        val actual = sha256Hex("${parts[1]}:$plain").toByteArray()
+        val expected = parts[2].toByteArray()
+        return MessageDigest.isEqual(actual, expected)
+    }
+
+    private fun sha256Hex(value: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    // =========================================================================
+    // Private Subscription Thread + Deduped Notifications
+    // =========================================================================
+    suspend fun ensurePrivateThread(user: UserEntity): ChatThreadEntity {
+        val existing = db.subscriptionChatDao().getThreadForUser(user.id)
+        if (existing != null) return existing
+        val thread = ChatThreadEntity(
+            id = "thr_${user.id}",
+            userId = user.id,
+            userName = user.fullName,
+            lastMessageText = "مرحباً! هذه غرفتك الخاصة للاشتراك والإشعارات.",
+            lastMessageAt = System.currentTimeMillis(),
+        )
+        db.subscriptionChatDao().insertThread(thread)
+        return thread
+    }
+
+    suspend fun markThreadReadByUser(threadId: String) {
+        db.subscriptionChatDao().markReadByUser(threadId)
+    }
+
+    suspend fun markThreadReadByAdmin(threadId: String) {
+        db.subscriptionChatDao().markReadByAdmin(threadId)
+    }
+
+    suspend fun sendDedupThreadMessageTx(
+        threadId: String,
+        targetUserId: String,
+        senderId: String?,
+        senderRole: String,
+        eventType: String,
+        dedupKey: String,
+        body: String,
+        statusBadge: String? = null,
+        paymentRequestId: String? = null,
+        attachmentKey: String? = null,
+        idempotencyKey: String? = null,
+    ): Boolean {
+        val clean = body.trim()
+        if (clean.isEmpty()) return false
+        return db.withTransaction {
+            val existingDelivery = db.subscriptionChatDao().getDeliveryByDedupKey(dedupKey)
+            if (existingDelivery != null) return@withTransaction false
+
+            val msgId = "cm_${UUID.randomUUID().toString().take(8)}"
+            val now = System.currentTimeMillis()
+            val insertedRow = db.subscriptionChatDao().insertThreadMessage(
+                ChatMessageEntity(
+                    id = msgId,
+                    threadId = threadId,
+                    senderId = senderId,
+                    senderRole = senderRole,
+                    paymentRequestId = paymentRequestId,
+                    statusBadge = statusBadge,
+                    body = clean,
+                    attachmentKey = attachmentKey,
+                    dedupKey = dedupKey,
+                    createdAt = now,
+                ),
+            )
+            if (insertedRow == -1L) return@withTransaction false
+
+            db.subscriptionChatDao().insertDelivery(
+                NotificationDeliveryEntity(
+                    id = "nd_${UUID.randomUUID().toString().take(8)}",
+                    dedupKey = dedupKey,
+                    idempotencyKey = idempotencyKey,
+                    userId = targetUserId,
+                    threadId = threadId,
+                    paymentRequestId = paymentRequestId,
+                    eventType = eventType,
+                    chatMessageId = msgId,
+                    deliveredAt = now,
+                ),
+            )
+            db.subscriptionChatDao().updateThreadPreview(
+                threadId = threadId,
+                text = clean.lineSequence().firstOrNull() ?: clean,
+                at = now,
+                adminInc = if (senderRole == "user") 1 else 0,
+                userInc = if (senderRole != "user") 1 else 0,
+            )
+            true
+        }
+    }
+
     /**
-     * Atomic Transaction 1: approveReceiptTx
-     * Mirrors PostgreSQL BEGIN/COMMIT/ROLLBACK + SELECT ... FOR UPDATE + Idempotency-Key + Immutable Guard Trigger.
+     * Atomic Submission inside the user's private chat thread.
+     * Enforces Idempotency-Key, UNIQUE (paymentChannel, referenceNumber), and dedup_key.
      */
-    suspend fun approveReceiptTx(
-        requestId: String,
+    suspend fun submitPaymentRequestTx(
         actor: UserEntity,
-        overrideAmountSdg: Long? = null,
-        reviewNote: String = "مطابق لكشف التحويل البنكي",
-        idempotencyKey: String = "approve_${requestId}_${System.currentTimeMillis() / 5000}",
+        planId: String,
+        channel: PaymentChannel,
+        referenceNumber: String,
+        amountSdg: Long,
+        receiptUriOrKey: String,
+        receiptSha256: String,
+        targetListingId: String? = null,
+        idempotencyKey: String = "idem_submit_${actor.id}_${channel.name}_${referenceNumber.trim()}",
     ): TxResult<PaymentRequestEntity> {
-        if (!actor.hasPermission(Permissions.FINANCE_REVIEW_RECEIPTS)) {
-            return TxResult.Error(403, "FORBIDDEN", "ليس لديك صلاحية finance.review_receipts لاعتماد الإيصالات.")
+        if (actor.role == UserRole.GUEST.code) {
+            return TxResult.Error(401, "UNAUTHORIZED", "يرجى التبديل إلى حساب مستخدم لإرسال طلب الاشتراك.")
         }
-        if (overrideAmountSdg != null && !actor.hasPermission(Permissions.FINANCE_OVERRIDE_AMOUNT)) {
-            return TxResult.Error(403, "FORBIDDEN", "تعديل مبلغ الإيصال يتطلب صلاحية finance.override_amount.")
+        val cleanRef = referenceNumber.trim().uppercase()
+        if (cleanRef.length < 4) {
+            return TxResult.Error(422, "INVALID_REFERENCE", "رقم المرجع يجب أن يكون 4 خانات على الأقل.")
         }
-        if (overrideAmountSdg != null && overrideAmountSdg <= 0L) {
-            return TxResult.Error(422, "VALIDATION_ERROR", "مبلغ الاعتماد يجب أن يكون أكبر من صفر.")
+        if (amountSdg <= 0L) {
+            return TxResult.Error(422, "INVALID_AMOUNT", "يرجى إدخال مبلغ صحيح بعملة SDG.")
+        }
+        if (receiptUriOrKey.isBlank()) {
+            return TxResult.Error(422, "MISSING_RECEIPT", "صورة الإيصال مطلوبة لإرسال الطلب.")
         }
 
         return try {
             db.withTransaction {
-                val existingIdem = db.financeDao().getIdempotencyKey(idempotencyKey)
-                if (existingIdem != null) {
-                    val req = db.financeDao().getPaymentRequest(requestId)
-                        ?: return@withTransaction TxResult.Error(404, "NOT_FOUND", "طلب الشحن غير موجود.")
-                    return@withTransaction TxResult.Success(200, req, "تم تنفيذ هذا الطلب مسبقاً (Idempotent).")
+                val idem = db.subscriptionChatDao().getIdempotencyKey(idempotencyKey)
+                if (idem != null) {
+                    val existing = db.subscriptionChatDao().findByChannelAndReference(channel.labelAr, cleanRef)
+                    if (existing != null) {
+                        return@withTransaction TxResult.Success(200, existing, "تم استلام هذا الطلب مسبقاً (Idempotent).")
+                    }
                 }
 
-                val request = db.financeDao().getPaymentRequest(requestId)
-                    ?: return@withTransaction TxResult.Error(404, "NOT_FOUND", "طلب الشحن غير موجود.")
+                val plan = db.catalogDao().getPlanById(planId)
+                    ?: return@withTransaction TxResult.Error(404, "PLAN_NOT_FOUND", "الباقة المطلوبة غير متاحة.")
 
-                // Immutable status guard (mirrors PostgreSQL BEFORE UPDATE trigger)
-                if (request.status != PaymentStatus.PENDING_REVIEW.code) {
+                if ((plan.kind == PlanKind.FEATURED.code || plan.kind == PlanKind.BUMP.code) && targetListingId.isNullOrBlank()) {
+                    return@withTransaction TxResult.Error(422, "LISTING_REQUIRED", "اختر الإعلان المستهدف لخدمة التمييز أو الرفع.")
+                }
+
+                val dupRef = db.subscriptionChatDao().findByChannelAndReference(channel.labelAr, cleanRef)
+                if (dupRef != null) {
                     return@withTransaction TxResult.Error(
                         409,
-                        "STATUS_IMMUTABLE",
-                        "لا يمكن تعديل حالة الإيصال بعد ${if (request.status == PaymentStatus.APPROVED.code) "الاعتماد" else "الرفض النهائي"} (حماية Trigger).",
+                        "DUPLICATE_REFERENCE",
+                        "رقم المرجع ($cleanRef) مستخدم مسبقاً داخل قناة (${channel.labelAr}). لا يمكن إعادة استخدام الإيصال.",
                     )
                 }
 
-                // Prevent double-crediting
-                val existingCredits = db.financeDao().countCreditsForReference(request.id)
-                if (existingCredits > 0) {
-                    return@withTransaction TxResult.Error(409, "DUPLICATE_CREDIT", "يوجد قيد credit مسجل مسبقاً لهذا الإيصال.")
+                val thread = ensurePrivateThread(actor)
+                val now = System.currentTimeMillis()
+                val reqId = "pr_${UUID.randomUUID().toString().take(8)}"
+                val request = PaymentRequestEntity(
+                    id = reqId,
+                    userId = actor.id,
+                    userName = actor.fullName,
+                    planId = plan.id,
+                    planNameAr = plan.nameAr,
+                    targetListingId = targetListingId,
+                    threadId = thread.id,
+                    paymentChannel = channel.labelAr,
+                    referenceNumber = cleanRef,
+                    amountSdg = amountSdg,
+                    receiptUriOrKey = receiptUriOrKey,
+                    receiptSha256 = receiptSha256,
+                    status = PaymentStatus.PENDING_REVIEW.code,
+                    createdAt = now,
+                    idempotencyKey = idempotencyKey,
+                )
+                db.subscriptionChatDao().insertPaymentRequest(request)
+
+                val body = buildString {
+                    appendLine("تم إرسال طلب ${plan.nameAr}")
+                    appendLine("القناة: ${channel.labelAr}")
+                    appendLine("رقم المرجع: $cleanRef")
+                    appendLine("المبلغ: ${formatSdg(amountSdg)}")
+                    append("الحالة: قيد المراجعة")
                 }
 
-                val finalAmount = overrideAmountSdg ?: request.amountSdg
-                val now = System.currentTimeMillis()
-                val wallet = db.financeDao().getWallet(request.userId)
-                    ?: WalletEntity(request.userId, 0L, "SDG", now).also { db.financeDao().upsertWallet(it) }
-
-                val newBalance = wallet.balanceCached + finalAmount
-                db.financeDao().creditWallet(request.userId, finalAmount, now)
-
-                val ledgerEntry = WalletLedgerEntity(
-                    id = "led_${UUID.randomUUID().toString().take(8)}",
-                    userId = request.userId,
-                    direction = "credit",
-                    amountSdg = finalAmount,
-                    balanceAfter = newBalance,
-                    entryType = "bankak_topup",
-                    referenceId = request.id,
-                    descriptionAr = "شحن محفظة • ${request.bankName} • مرجع ${request.referenceCode}" +
-                        if (overrideAmountSdg != null && overrideAmountSdg != request.amountSdg) " (معدّل مالياً)" else "",
-                    idempotencyKey = idempotencyKey,
-                    createdAt = now,
+                val dedupKey = "payment:$reqId:submitted"
+                val msgId = "cm_${UUID.randomUUID().toString().take(8)}"
+                db.subscriptionChatDao().insertThreadMessage(
+                    ChatMessageEntity(
+                        id = msgId,
+                        threadId = thread.id,
+                        senderId = actor.id,
+                        senderRole = "user",
+                        paymentRequestId = reqId,
+                        statusBadge = PaymentStatus.PENDING_REVIEW.code,
+                        body = body,
+                        attachmentKey = receiptUriOrKey,
+                        dedupKey = dedupKey,
+                        createdAt = now,
+                    ),
                 )
-                db.financeDao().insertLedger(ledgerEntry)
-
-                val updated = request.copy(
-                    status = PaymentStatus.APPROVED.code,
-                    approvedAmountSdg = finalAmount,
-                    reviewNote = reviewNote.ifBlank { "تم الاعتماد بعد المطابقة" },
-                    reviewedBy = actor.fullName,
-                    reviewedAt = now,
+                db.subscriptionChatDao().insertDelivery(
+                    NotificationDeliveryEntity(
+                        id = "nd_${UUID.randomUUID().toString().take(8)}",
+                        dedupKey = dedupKey,
+                        idempotencyKey = idempotencyKey,
+                        userId = actor.id,
+                        threadId = thread.id,
+                        paymentRequestId = reqId,
+                        eventType = "payment_submitted",
+                        chatMessageId = msgId,
+                        deliveredAt = now,
+                    ),
                 )
-                db.financeDao().updatePaymentRequest(updated)
-
+                db.subscriptionChatDao().updateThreadPreview(
+                    threadId = thread.id,
+                    text = "طلب ${plan.nameAr} — قيد المراجعة",
+                    at = now,
+                    adminInc = 1,
+                    userInc = 0,
+                )
+                db.subscriptionChatDao().insertIdempotencyKey(
+                    IdempotencyKeyEntity(idempotencyKey, "submitPaymentRequestTx", "pending:$reqId", 201, now),
+                )
                 db.adminDao().appendAuditLog(
                     AuditLogEntity(
                         id = "aud_${UUID.randomUUID().toString().take(8)}",
                         actorId = actor.id,
                         actorName = actor.fullName,
                         actorRole = actor.role,
-                        action = if (overrideAmountSdg != null && overrideAmountSdg != request.amountSdg) {
-                            "receipt.approved_with_override"
-                        } else {
-                            "receipt.approved"
-                        },
+                        action = "payment_request.submit",
                         targetType = "payment_request",
-                        targetId = request.id,
-                        detailsAr = "اعتماد إيصال ${request.referenceCode} وقيد credit بمبلغ ${formatSdg(finalAmount)} • الرصيد الجديد: ${formatSdg(newBalance)}",
-                        previousState = PaymentStatus.PENDING_REVIEW.code,
-                        newState = PaymentStatus.APPROVED.code,
+                        targetId = reqId,
+                        detailsAr = "رفع إيصال (${channel.labelAr} / $cleanRef) لطلب ${plan.nameAr} بمبلغ ${formatSdg(amountSdg)}",
+                        newState = PaymentStatus.PENDING_REVIEW.code,
                         createdAt = now,
                     ),
                 )
-
-                db.financeDao().insertIdempotencyKey(
-                    IdempotencyKeyEntity(
-                        key = idempotencyKey,
-                        operation = "approveReceiptTx",
-                        resultSummary = "approved:${request.id}:$finalAmount",
-                        statusCode = 200,
-                        createdAt = now,
-                    ),
-                )
-
-                TxResult.Success(200, updated, "تم اعتماد الإيصال وشحن ${formatSdg(finalAmount)} ذرياً.")
+                TxResult.Success(201, request, "تم إرسال الطلب إلى غرفتك الخاصة بحالة: قيد المراجعة.")
             }
         } catch (e: Exception) {
-            TxResult.Error(500, "TX_ROLLBACK", "تم التراجع عن المعاملة (ROLLBACK): ${e.message ?: "خطأ داخلي"}")
+            TxResult.Error(409, "CONFLICT", "تعذر إرسال الطلب: رقم المرجع مستخدم مسبقاً في نفس القناة.")
         }
     }
 
     /**
-     * Atomic Transaction 2: rejectReceiptTx
-     * Final rejection with mandatory reason, verifying no credit ledger row exists, plus append-only audit log.
+     * Admin Atomic Approval: activates subscription or listing boost + deduped chat notification + audit log.
+     * Mirrors PostgreSQL trg_prevent_final_receipt_mutation.
      */
-    suspend fun rejectReceiptTx(
+    suspend fun approvePaymentRequestTx(
+        requestId: String,
+        actor: UserEntity,
+        idempotencyKey: String = "idem_approve_$requestId",
+    ): TxResult<PaymentRequestEntity> {
+        if (!actor.hasPermission(Permissions.PAYMENTS_REVIEW)) {
+            return TxResult.Error(403, "FORBIDDEN", "ليس لديك صلاحية payments.review لاعتماد الإيصالات.")
+        }
+        return db.withTransaction {
+            val request = db.subscriptionChatDao().getPaymentRequest(requestId)
+                ?: return@withTransaction TxResult.Error(404, "NOT_FOUND", "طلب الدفع غير موجود.")
+
+            val idem = db.subscriptionChatDao().getIdempotencyKey(idempotencyKey)
+            if (idem != null && request.status == PaymentStatus.APPROVED.code) {
+                return@withTransaction TxResult.Success(200, request, "تم اعتماد الطلب مسبقاً (Idempotent).")
+            }
+
+            if (request.status != PaymentStatus.PENDING_REVIEW.code) {
+                return@withTransaction TxResult.Error(
+                    409,
+                    "FINAL_RECEIPT_IMMUTABLE",
+                    "لا يمكن تعديل إيصال نهائي (الحالة الحالية: ${request.status}) — محمي بتريغر trg_prevent_final_receipt_mutation.",
+                )
+            }
+
+            val plan = db.catalogDao().getPlanById(request.planId)
+                ?: return@withTransaction TxResult.Error(404, "PLAN_NOT_FOUND", "الباقة غير موجودة.")
+
+            val now = System.currentTimeMillis()
+            val updated = request.copy(
+                status = PaymentStatus.APPROVED.code,
+                reviewedBy = actor.fullName,
+                reviewedAt = now,
+            )
+            db.subscriptionChatDao().updatePaymentRequest(updated)
+
+            val summary = when (plan.kind) {
+                PlanKind.SUBSCRIPTION.code -> {
+                    val expiresAt = now + plan.durationDays.coerceAtLeast(1) * 86_400_000L
+                    db.subscriptionChatDao().insertSubscription(
+                        SubscriptionEntity(
+                            id = "sub_${UUID.randomUUID().toString().take(8)}",
+                            userId = request.userId,
+                            planId = plan.id,
+                            planNameAr = plan.nameAr,
+                            paymentRequestId = request.id,
+                            status = "active",
+                            startsAt = now,
+                            expiresAt = expiresAt,
+                        ),
+                    )
+                    "تم تفعيل ${plan.nameAr} لمدة ${plan.durationDays} يوماً."
+                }
+                PlanKind.FEATURED.code -> {
+                    val listingId = request.targetListingId ?: "unknown"
+                    val expiresAt = now + plan.durationDays.coerceAtLeast(1) * 86_400_000L
+                    db.listingDao().markPromoted(listingId, pinned = true, bumpedAt = now)
+                    db.subscriptionChatDao().insertBoost(
+                        ListingBoostEntity(
+                            id = "bst_${UUID.randomUUID().toString().take(8)}",
+                            userId = request.userId,
+                            listingId = listingId,
+                            planId = plan.id,
+                            paymentRequestId = request.id,
+                            kind = PlanKind.FEATURED.code,
+                            startsAt = now,
+                            expiresAt = expiresAt,
+                        ),
+                    )
+                    "تم تمييز المنشور لمدة ${plan.durationDays} أيام."
+                }
+                else -> {
+                    val listingId = request.targetListingId ?: "unknown"
+                    db.listingDao().updateBumpedAt(listingId, now)
+                    db.subscriptionChatDao().insertBoost(
+                        ListingBoostEntity(
+                            id = "bst_${UUID.randomUUID().toString().take(8)}",
+                            userId = request.userId,
+                            listingId = listingId,
+                            planId = plan.id,
+                            paymentRequestId = request.id,
+                            kind = PlanKind.BUMP.code,
+                            startsAt = now,
+                            expiresAt = null,
+                        ),
+                    )
+                    "تم رفع المنشور (Bump) إلى مقدمة القائمة."
+                }
+            }
+
+            val dedupKey = "payment:${request.id}:approved"
+            val msgId = "cm_${UUID.randomUUID().toString().take(8)}"
+            val inserted = db.subscriptionChatDao().insertThreadMessage(
+                ChatMessageEntity(
+                    id = msgId,
+                    threadId = request.threadId,
+                    senderId = actor.id,
+                    senderRole = "system",
+                    paymentRequestId = request.id,
+                    statusBadge = PaymentStatus.APPROVED.code,
+                    body = "مقبول ✅ — تمت مراجعة إيصال (${request.paymentChannel} / مرجع ${request.referenceNumber}).\n$summary",
+                    dedupKey = dedupKey,
+                    createdAt = now,
+                ),
+            )
+            if (inserted != -1L) {
+                db.subscriptionChatDao().insertDelivery(
+                    NotificationDeliveryEntity(
+                        id = "nd_${UUID.randomUUID().toString().take(8)}",
+                        dedupKey = dedupKey,
+                        idempotencyKey = idempotencyKey,
+                        userId = request.userId,
+                        threadId = request.threadId,
+                        paymentRequestId = request.id,
+                        eventType = "payment_approved",
+                        chatMessageId = msgId,
+                        deliveredAt = now,
+                    ),
+                )
+                db.subscriptionChatDao().updateThreadPreview(
+                    threadId = request.threadId,
+                    text = "مقبول ✅ — $summary",
+                    at = now,
+                    adminInc = 0,
+                    userInc = 1,
+                )
+            }
+
+            db.subscriptionChatDao().insertIdempotencyKey(
+                IdempotencyKeyEntity(idempotencyKey, "approvePaymentRequestTx", "approved:${request.id}", 200, now),
+            )
+            db.adminDao().appendAuditLog(
+                AuditLogEntity(
+                    id = "aud_${UUID.randomUUID().toString().take(8)}",
+                    actorId = actor.id,
+                    actorName = actor.fullName,
+                    actorRole = actor.role,
+                    action = "payment_request.approve",
+                    targetType = "payment_request",
+                    targetId = request.id,
+                    detailsAr = "اعتماد إيصال (${request.paymentChannel} / ${request.referenceNumber}) • $summary",
+                    previousState = PaymentStatus.PENDING_REVIEW.code,
+                    newState = PaymentStatus.APPROVED.code,
+                    createdAt = now,
+                ),
+            )
+
+            TxResult.Success(200, updated, "تم قبول الإيصال وإرسال إشعار داخل غرفة المستخدم.")
+        }
+    }
+
+    /**
+     * Admin Atomic Rejection: requires reason >= 5 chars + deduped chat notification + audit log.
+     */
+    suspend fun rejectPaymentRequestTx(
         requestId: String,
         actor: UserEntity,
         reason: String,
-        idempotencyKey: String = "reject_${requestId}_${System.currentTimeMillis() / 5000}",
+        idempotencyKey: String = "idem_reject_$requestId",
     ): TxResult<PaymentRequestEntity> {
-        if (!actor.hasPermission(Permissions.FINANCE_REVIEW_RECEIPTS)) {
-            return TxResult.Error(403, "FORBIDDEN", "ليس لديك صلاحية finance.review_receipts لرفض الإيصالات.")
+        if (!actor.hasPermission(Permissions.PAYMENTS_REVIEW)) {
+            return TxResult.Error(403, "FORBIDDEN", "ليس لديك صلاحية payments.review لرفض الإيصالات.")
         }
         val cleanReason = reason.trim()
         if (cleanReason.length < 5) {
             return TxResult.Error(422, "REASON_REQUIRED", "سبب الرفض إلزامي ويجب ألا يقل عن 5 أحرف.")
         }
 
-        return try {
-            db.withTransaction {
-                val request = db.financeDao().getPaymentRequest(requestId)
-                    ?: return@withTransaction TxResult.Error(404, "NOT_FOUND", "طلب الشحن غير موجود.")
+        return db.withTransaction {
+            val request = db.subscriptionChatDao().getPaymentRequest(requestId)
+                ?: return@withTransaction TxResult.Error(404, "NOT_FOUND", "طلب الدفع غير موجود.")
 
-                if (request.status != PaymentStatus.PENDING_REVIEW.code) {
-                    return@withTransaction TxResult.Error(
-                        409,
-                        "STATUS_IMMUTABLE",
-                        "الإيصال مُغلق نهائياً ولا يمكن إعادة تفعيله أو تغيير حالته (حماية Trigger).",
-                    )
-                }
-
-                val existingCredits = db.financeDao().countCreditsForReference(request.id)
-                if (existingCredits > 0) {
-                    return@withTransaction TxResult.Error(
-                        409,
-                        "CREDIT_EXISTS",
-                        "تم اكتشاف قيد credit لهذا الإيصال؛ لا يمكن الرفض بعد الشحن.",
-                    )
-                }
-
-                val now = System.currentTimeMillis()
-                val updated = request.copy(
-                    status = PaymentStatus.REJECTED.code,
-                    rejectionReason = cleanReason,
-                    reviewedBy = actor.fullName,
-                    reviewedAt = now,
+            if (request.status != PaymentStatus.PENDING_REVIEW.code) {
+                return@withTransaction TxResult.Error(
+                    409,
+                    "FINAL_RECEIPT_IMMUTABLE",
+                    "لا يمكن رفض أو تعديل إيصال نهائي — محمي بتريغر trg_prevent_final_receipt_mutation.",
                 )
-                db.financeDao().updatePaymentRequest(updated)
-
-                db.adminDao().appendAuditLog(
-                    AuditLogEntity(
-                        id = "aud_${UUID.randomUUID().toString().take(8)}",
-                        actorId = actor.id,
-                        actorName = actor.fullName,
-                        actorRole = actor.role,
-                        action = "receipt.rejected",
-                        targetType = "payment_request",
-                        targetId = request.id,
-                        detailsAr = "رفض نهائي لإيصال ${request.referenceCode} • السبب: $cleanReason (تم التحقق من عدم وجود credit)",
-                        previousState = PaymentStatus.PENDING_REVIEW.code,
-                        newState = PaymentStatus.REJECTED.code,
-                        createdAt = now,
-                    ),
-                )
-
-                db.financeDao().insertIdempotencyKey(
-                    IdempotencyKeyEntity(
-                        key = idempotencyKey,
-                        operation = "rejectReceiptTx",
-                        resultSummary = "rejected:${request.id}",
-                        statusCode = 200,
-                        createdAt = now,
-                    ),
-                )
-
-                TxResult.Success(200, updated, "تم رفض الإيصال نهائياً وتوثيق السبب في سجل التدقيق.")
             }
-        } catch (e: Exception) {
-            TxResult.Error(500, "TX_ROLLBACK", "تم التراجع عن المعاملة (ROLLBACK): ${e.message ?: "خطأ داخلي"}")
-        }
-    }
 
-    /**
-     * Atomic Transaction 3: purchasePackageTx
-     * Conditional atomic debit + activate subscription OR featured/bump promotion + debit ledger + audit log.
-     */
-    suspend fun purchasePackageTx(
-        actor: UserEntity,
-        packageId: String,
-        targetListingId: String? = null,
-        idempotencyKey: String = "buy_${actor.id}_${packageId}_${System.currentTimeMillis() / 3000}",
-    ): TxResult<WalletLedgerEntity> {
-        if (actor.role == UserRole.GUEST.code) {
-            return TxResult.Error(401, "UNAUTHORIZED", "يرجى التبديل إلى حساب مستخدم أو متجر لإتمام الشراء.")
-        }
+            val now = System.currentTimeMillis()
+            val updated = request.copy(
+                status = PaymentStatus.REJECTED.code,
+                rejectionReason = cleanReason,
+                reviewedBy = actor.fullName,
+                reviewedAt = now,
+            )
+            db.subscriptionChatDao().updatePaymentRequest(updated)
 
-        return try {
-            db.withTransaction {
-                val existingIdem = db.financeDao().getIdempotencyKey(idempotencyKey)
-                if (existingIdem != null) {
-                    return@withTransaction TxResult.Error(409, "IDEMPOTENT_REPLAY", "تم تنفيذ عملية الشراء مسبقاً.")
-                }
-
-                val pkg = db.catalogDao().getPackageById(packageId)
-                    ?: return@withTransaction TxResult.Error(404, "PACKAGE_NOT_FOUND", "الباقة المطلوبة غير موجودة.")
-
-                if ((pkg.type == PackageType.FEATURED.code || pkg.type == PackageType.BUMP.code) && targetListingId == null) {
-                    return@withTransaction TxResult.Error(422, "LISTING_REQUIRED", "يرجى اختيار الإعلان المراد ترقيته أو رفعه.")
-                }
-
-                val now = System.currentTimeMillis()
-                val rowsUpdated = db.financeDao().atomicDebitWallet(actor.id, pkg.priceSdg, now)
-                if (rowsUpdated == 0) {
-                    val currentBalance = db.financeDao().getWallet(actor.id)?.balanceCached ?: 0L
-                    return@withTransaction TxResult.Error(
-                        409,
-                        "INSUFFICIENT_BALANCE",
-                        "رصيد المحفظة غير كافٍ (${formatSdg(currentBalance)}). المطلوب ${formatSdg(pkg.priceSdg)} — اشحن عبر بنكك.",
-                    )
-                }
-
-                val newBalance = db.financeDao().getWallet(actor.id)?.balanceCached ?: 0L
-                val ledger = WalletLedgerEntity(
-                    id = "led_${UUID.randomUUID().toString().take(8)}",
-                    userId = actor.id,
-                    direction = "debit",
-                    amountSdg = pkg.priceSdg,
-                    balanceAfter = newBalance,
-                    entryType = if (pkg.type == PackageType.STORE.code) "package_purchase" else "promotion_${pkg.type}",
-                    referenceId = targetListingId ?: pkg.id,
-                    descriptionAr = "شراء: ${pkg.nameAr}" + if (targetListingId != null) " • إعلان #$targetListingId" else "",
-                    idempotencyKey = idempotencyKey,
+            val dedupKey = "payment:${request.id}:rejected"
+            val msgId = "cm_${UUID.randomUUID().toString().take(8)}"
+            val inserted = db.subscriptionChatDao().insertThreadMessage(
+                ChatMessageEntity(
+                    id = msgId,
+                    threadId = request.threadId,
+                    senderId = actor.id,
+                    senderRole = "system",
+                    paymentRequestId = request.id,
+                    statusBadge = PaymentStatus.REJECTED.code,
+                    body = "مرفوض ❌ — تعذّر اعتماد إيصال (${request.paymentChannel} / مرجع ${request.referenceNumber}).\nالسبب: $cleanReason",
+                    dedupKey = dedupKey,
                     createdAt = now,
-                )
-                db.financeDao().insertLedger(ledger)
-
-                val durationMs = pkg.durationDays * 86_400_000L
-                when (pkg.type) {
-                    PackageType.STORE.code -> {
-                        db.financeDao().insertSubscription(
-                            UserSubscriptionEntity(
-                                id = "sub_${UUID.randomUUID().toString().take(8)}",
-                                userId = actor.id,
-                                packageId = pkg.id,
-                                packageNameAr = pkg.nameAr,
-                                maxActiveListings = pkg.maxActiveListings,
-                                maxImagesPerListing = pkg.maxImagesPerListing,
-                                autoRenew = pkg.autoRenew,
-                                status = "active",
-                                startsAt = now,
-                                endsAt = now + durationMs,
-                            ),
-                        )
-                    }
-                    PackageType.FEATURED.code -> {
-                        if (targetListingId != null) {
-                            db.listingDao().markPromoted(targetListingId, pinned = true, bumpedAt = now)
-                            db.financeDao().insertPromotion(
-                                ListingPromotionEntity(
-                                    id = "pro_${UUID.randomUUID().toString().take(8)}",
-                                    listingId = targetListingId,
-                                    userId = actor.id,
-                                    packageType = pkg.type,
-                                    startsAt = now,
-                                    endsAt = now + durationMs,
-                                ),
-                            )
-                        }
-                    }
-                    PackageType.BUMP.code -> {
-                        if (targetListingId != null) {
-                            db.listingDao().updateBumpedAt(targetListingId, now)
-                            db.financeDao().insertPromotion(
-                                ListingPromotionEntity(
-                                    id = "pro_${UUID.randomUUID().toString().take(8)}",
-                                    listingId = targetListingId,
-                                    userId = actor.id,
-                                    packageType = pkg.type,
-                                    startsAt = now,
-                                    endsAt = now + durationMs,
-                                ),
-                            )
-                        }
-                    }
-                    else -> {
-                        db.financeDao().insertPromotion(
-                            ListingPromotionEntity(
-                                id = "pro_${UUID.randomUUID().toString().take(8)}",
-                                listingId = targetListingId ?: "homepage_banner",
-                                userId = actor.id,
-                                packageType = pkg.type,
-                                startsAt = now,
-                                endsAt = now + durationMs,
-                            ),
-                        )
-                    }
-                }
-
-                db.adminDao().appendAuditLog(
-                    AuditLogEntity(
-                        id = "aud_${UUID.randomUUID().toString().take(8)}",
-                        actorId = actor.id,
-                        actorName = actor.fullName,
-                        actorRole = actor.role,
-                        action = "package.purchased",
-                        targetType = pkg.type,
-                        targetId = targetListingId ?: pkg.id,
-                        detailsAr = "خصم ذري ${formatSdg(pkg.priceSdg)} لـ ${pkg.nameAr} • الرصيد المتبقي: ${formatSdg(newBalance)}",
-                        previousState = "balance:${newBalance + pkg.priceSdg}",
-                        newState = "balance:$newBalance",
-                        createdAt = now,
+                ),
+            )
+            if (inserted != -1L) {
+                db.subscriptionChatDao().insertDelivery(
+                    NotificationDeliveryEntity(
+                        id = "nd_${UUID.randomUUID().toString().take(8)}",
+                        dedupKey = dedupKey,
+                        idempotencyKey = idempotencyKey,
+                        userId = request.userId,
+                        threadId = request.threadId,
+                        paymentRequestId = request.id,
+                        eventType = "payment_rejected",
+                        chatMessageId = msgId,
+                        deliveredAt = now,
                     ),
                 )
-
-                db.financeDao().insertIdempotencyKey(
-                    IdempotencyKeyEntity(
-                        key = idempotencyKey,
-                        operation = "purchasePackageTx",
-                        resultSummary = "debit:${pkg.code}:${pkg.priceSdg}",
-                        statusCode = 201,
-                        createdAt = now,
-                    ),
+                db.subscriptionChatDao().updateThreadPreview(
+                    threadId = request.threadId,
+                    text = "مرفوض ❌ — $cleanReason",
+                    at = now,
+                    adminInc = 0,
+                    userInc = 1,
                 )
-
-                TxResult.Success(201, ledger, "تمت العملية بنجاح وخصم ${formatSdg(pkg.priceSdg)} من محفظتك.")
             }
-        } catch (e: Exception) {
-            TxResult.Error(500, "TX_ROLLBACK", "تم التراجع عن المعاملة (ROLLBACK): ${e.message ?: "خطأ غير متوقع"}")
-        }
-    }
 
-    suspend fun submitBankakReceipt(
-        actor: UserEntity,
-        bankName: String,
-        accountHint: String,
-        referenceCode: String,
-        amountSdg: Long,
-        receiptUriOrKey: String,
-        receiptHash: String,
-    ): TxResult<PaymentRequestEntity> {
-        if (actor.role == UserRole.GUEST.code) {
-            return TxResult.Error(401, "UNAUTHORIZED", "يجب تسجيل الدخول لرفع إيصال شحن.")
-        }
-        val cleanRef = referenceCode.trim().uppercase()
-        if (cleanRef.length < 5) {
-            return TxResult.Error(422, "VALIDATION_ERROR", "يرجى إدخال رقم مرجع تحويل صحيح (5 أحرف على الأقل).")
-        }
-        if (amountSdg < 1_000L) {
-            return TxResult.Error(422, "VALIDATION_ERROR", "الحد الأدنى للشحن هو 1,000 ج.س.")
-        }
-
-        return try {
-            db.withTransaction {
-                if (db.financeDao().findByReferenceCode(cleanRef) != null) {
-                    return@withTransaction TxResult.Error(409, "DUPLICATE_REFERENCE", "رقم المرجع $cleanRef مُرسل مسبقاً (منع التكرار 409).")
-                }
-                if (db.financeDao().findByReceiptHash(receiptHash) != null) {
-                    return@withTransaction TxResult.Error(409, "DUPLICATE_RECEIPT", "صورة الإيصال مطابقة لإيصال مرفوع مسبقاً.")
-                }
-
-                val now = System.currentTimeMillis()
-                val req = PaymentRequestEntity(
-                    id = "pr_${UUID.randomUUID().toString().take(8)}",
-                    userId = actor.id,
-                    userName = actor.fullName,
-                    bankName = bankName,
-                    accountHint = accountHint.ifBlank { "تحويل محلي" },
-                    referenceCode = cleanRef,
-                    amountSdg = amountSdg,
-                    approvedAmountSdg = null,
-                    receiptUriOrKey = receiptUriOrKey,
-                    receiptHash = receiptHash,
-                    status = PaymentStatus.PENDING_REVIEW.code,
+            db.subscriptionChatDao().insertIdempotencyKey(
+                IdempotencyKeyEntity(idempotencyKey, "rejectPaymentRequestTx", "rejected:${request.id}", 200, now),
+            )
+            db.adminDao().appendAuditLog(
+                AuditLogEntity(
+                    id = "aud_${UUID.randomUUID().toString().take(8)}",
+                    actorId = actor.id,
+                    actorName = actor.fullName,
+                    actorRole = actor.role,
+                    action = "payment_request.reject",
+                    targetType = "payment_request",
+                    targetId = request.id,
+                    detailsAr = "رفض نهائي لإيصال (${request.paymentChannel} / ${request.referenceNumber}) • السبب: $cleanReason",
+                    previousState = PaymentStatus.PENDING_REVIEW.code,
+                    newState = PaymentStatus.REJECTED.code,
                     createdAt = now,
-                    idempotencyKey = "idem_submit_$cleanRef",
-                )
-                db.financeDao().insertPaymentRequest(req)
-
-                db.adminDao().appendAuditLog(
-                    AuditLogEntity(
-                        id = "aud_${UUID.randomUUID().toString().take(8)}",
-                        actorId = actor.id,
-                        actorName = actor.fullName,
-                        actorRole = actor.role,
-                        action = "receipt.submitted",
-                        targetType = "payment_request",
-                        targetId = req.id,
-                        detailsAr = "رفع إيصال $bankName بمبلغ ${formatSdg(amountSdg)} • مرجع $cleanRef (الحالة: pending_review)",
-                        previousState = null,
-                        newState = PaymentStatus.PENDING_REVIEW.code,
-                        createdAt = now,
-                    ),
-                )
-                TxResult.Success(201, req, "تم استلام الإيصال بنجاح وحالته الآن: قيد المراجعة المالية.")
-            }
-        } catch (e: Exception) {
-            TxResult.Error(409, "CONFLICT", "تعذر إرسال الإيصال: قد يكون رقم المرجع مسجلاً مسبقاً.")
+                ),
+            )
+            TxResult.Success(200, updated, "تم رفض الطلب نهائياً وإرسال السبب في غرفة المستخدم.")
         }
     }
 
+    suspend fun updatePlanPrice(
+        actor: UserEntity,
+        plan: SubscriptionPlanEntity,
+        newPriceSdg: Long,
+    ): TxResult<SubscriptionPlanEntity> {
+        if (!actor.hasPermission(Permissions.PLANS_MANAGE)) {
+            return TxResult.Error(403, "FORBIDDEN", "تعديل الأسعار يتطلب صلاحية plans.manage.")
+        }
+        if (newPriceSdg <= 0L) {
+            return TxResult.Error(422, "INVALID_PRICE", "السعر يجب أن يكون أكبر من صفر (SDG).")
+        }
+        val now = System.currentTimeMillis()
+        val updated = plan.copy(priceSdg = newPriceSdg)
+        db.withTransaction {
+            db.catalogDao().updatePlan(updated)
+            db.adminDao().appendAuditLog(
+                AuditLogEntity(
+                    id = "aud_${UUID.randomUUID().toString().take(8)}",
+                    actorId = actor.id,
+                    actorName = actor.fullName,
+                    actorRole = actor.role,
+                    action = "plan.price_updated",
+                    targetType = "subscription_plan",
+                    targetId = plan.id,
+                    detailsAr = "تعديل سعر ${plan.nameAr} من ${formatSdg(plan.priceSdg)} إلى ${formatSdg(newPriceSdg)}",
+                    previousState = plan.priceSdg.toString(),
+                    newState = newPriceSdg.toString(),
+                    createdAt = now,
+                ),
+            )
+        }
+        return TxResult.Success(200, updated, "تم تحديث السعر إلى ${formatSdg(newPriceSdg)}")
+    }
+
+    // =========================================================================
+    // Marketplace Listings, Buyer-Seller Chat & Moderation
+    // =========================================================================
     suspend fun createListingOrDraft(
         actor: UserEntity,
         categoryId: String,
@@ -524,7 +814,7 @@ class MarketplaceRepository(private val db: DalalDatabase) {
             return TxResult.Error(422, "VALIDATION_ERROR", "عنوان الإعلان يجب أن لا يقل عن 5 أحرف.")
         }
         if (!saveAsDraft && priceSdg <= 0L) {
-            return TxResult.Error(422, "VALIDATION_ERROR", "يرجى إدخال سعر صحيح بالجنيه السوداني.")
+            return TxResult.Error(422, "VALIDATION_ERROR", "يرجى إدخال سعر صحيح بعملة SDG.")
         }
 
         val maxImagesKey = when {
@@ -549,7 +839,7 @@ class MarketplaceRepository(private val db: DalalDatabase) {
                     return@withTransaction TxResult.Error(
                         409,
                         "ACTIVE_LIMIT_REACHED",
-                        "وصلت للحد الأقصى للإعلانات النشطة ($maxActive). قم بترقية باقة متجرك أو علّم إعلاناً كمباع.",
+                        "وصلت للحد الأقصى للإعلانات النشطة ($maxActive). اشترك في إحدى الباقات من دردشة الاشتراك.",
                     )
                 }
                 val dup = db.listingDao().findDuplicate(actor.id, dupHash)
@@ -557,7 +847,7 @@ class MarketplaceRepository(private val db: DalalDatabase) {
                     return@withTransaction TxResult.Error(
                         409,
                         "DUPLICATE_LISTING",
-                        "تم منع التكرار: لديك إعلان مشابه بالفعل. استخدم خيار «رفع / تجديد (Bump)» بدل إعادة النشر.",
+                        "تم منع التكرار: لديك إعلان مشابه بالفعل. استخدم خيار «رفع منشور (Bump)».",
                     )
                 }
             }
@@ -584,7 +874,7 @@ class MarketplaceRepository(private val db: DalalDatabase) {
                 cityAr = cityAr,
                 neighborhoodAr = neighborhoodAr,
                 status = if (saveAsDraft) ListingStatus.DRAFT.code else ListingStatus.ACTIVE.code,
-                isFeatured = isFeaturedRequest && !saveAsDraft,
+                isFeatured = false,
                 isPinned = false,
                 bumpedAt = now,
                 createdAt = now,
@@ -633,7 +923,7 @@ class MarketplaceRepository(private val db: DalalDatabase) {
                     action = "listing.bumped",
                     targetType = "listing",
                     targetId = listingId,
-                    detailsAr = "رفع وتجديد ترتيب الإعلان إلى أعلى النتائج دون حذف أو تكرار.",
+                    detailsAr = "رفع وتجديد ترتيب الإعلان إلى أعلى النتائج.",
                     createdAt = now,
                 ),
             )

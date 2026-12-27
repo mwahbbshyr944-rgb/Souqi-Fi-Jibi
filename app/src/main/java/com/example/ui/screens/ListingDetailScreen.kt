@@ -337,7 +337,7 @@ fun ListingDetailScreen(
                 ) {
                     Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "نصيحة أمان: عاين السلعة بنفسك في مكان عام قبل تحويل المبلغ عبر بنكك.",
+                        text = "نصيحة أمان: عاين السلعة بنفسك في مكان عام قبل إتمام التحويل البنكي.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

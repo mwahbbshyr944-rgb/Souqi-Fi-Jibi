@@ -22,7 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -50,9 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.db.CategoryEntity
 import com.example.data.db.ListingEntity
 import com.example.data.db.UserEntity
-import com.example.data.db.WalletEntity
 import com.example.data.model.ListingStatus
-import com.example.data.model.formatSdg
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.FeaturedShowcaseCard
 import com.example.ui.components.ListingFeedCard
@@ -69,7 +67,6 @@ import com.example.ui.theme.NubianGold
 @Composable
 fun HomeScreen(
     currentUser: UserEntity?,
-    wallet: WalletEntity?,
     categories: List<CategoryEntity>,
     listings: List<ListingEntity>,
     selectedState: String,
@@ -79,7 +76,7 @@ fun HomeScreen(
     onOpenSearch: (String?, String) -> Unit,
     onOpenListing: (String) -> Unit,
     onOpenRoleSheet: () -> Unit,
-    onOpenWallet: () -> Unit,
+    onOpenSubscriptionChat: () -> Unit,
     onOpenPackages: () -> Unit,
     onOpenAdmin: () -> Unit,
     onToggleLowData: () -> Unit,
@@ -137,13 +134,13 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (wallet != null && currentUser?.role != "guest") {
+                    if (currentUser?.role != "guest") {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier
-                                .testTag("home_wallet_pill")
-                                .clickable(onClick = onOpenWallet),
+                                .testTag("home_subscription_chat_pill")
+                                .clickable(onClick = onOpenSubscriptionChat),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -151,13 +148,13 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.AccountBalanceWallet,
-                                    contentDescription = "المحفظة",
+                                    imageVector = Icons.Filled.ChatBubbleOutline,
+                                    contentDescription = "دردشة الاشتراك",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = formatSdg(wallet.balanceCached),
+                                    text = "الاشتراك",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
@@ -236,7 +233,7 @@ fun HomeScreen(
                         shape = RoundedCornerShape(999.dp),
                     ) {
                         Text(
-                            text = "رعاية • محفظة بنكك الآمنة",
+                            text = "اشتراك وتمييز • عبر غرفتك الخاصة",
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -319,7 +316,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "لديك $pendingReceiptsCount إيصالات بنكك/فوري بانتظار المراجعة المالية",
+                            text = "لديك $pendingReceiptsCount طلبات اشتراك بانتظار المراجعة في الغرف",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),

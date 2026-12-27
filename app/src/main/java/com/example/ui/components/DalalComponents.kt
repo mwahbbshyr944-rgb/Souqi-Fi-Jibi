@@ -168,9 +168,9 @@ fun ListingMedia(
 @Composable
 fun PaymentStatusChip(status: String, modifier: Modifier = Modifier) {
     val (label, fg, bg) = when (status) {
-        PaymentStatus.APPROVED.code -> Triple("تم الاعتماد والشحن", StatusApproved, StatusApprovedBg)
-        PaymentStatus.REJECTED.code -> Triple("مرفوض نهائياً", StatusRejected, StatusRejectedBg)
-        else -> Triple("قيد المراجعة المالية", StatusPending, StatusPendingBg)
+        PaymentStatus.APPROVED.code -> Triple("مقبول", StatusApproved, StatusApprovedBg)
+        PaymentStatus.REJECTED.code -> Triple("مرفوض", StatusRejected, StatusRejectedBg)
+        else -> Triple("قيد المراجعة", StatusPending, StatusPendingBg)
     }
     StatusPill(label = label, fg = fg, bg = bg, modifier = modifier)
 }

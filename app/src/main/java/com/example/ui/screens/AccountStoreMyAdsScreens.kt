@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
@@ -50,9 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.db.ListingEntity
 import com.example.data.db.UserEntity
-import com.example.data.db.WalletEntity
 import com.example.data.model.ListingStatus
-import com.example.data.model.formatSdg
 import com.example.ui.components.DalalSubTopBar
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.ListingFeedCard
@@ -67,13 +65,14 @@ import com.example.ui.theme.NubianGold
 @Composable
 fun AccountScreen(
     currentUser: UserEntity?,
-    wallet: WalletEntity?,
+    activeSubscriptionName: String?,
     pendingReceiptsCount: Int,
     myActiveCount: Int,
+    backendStatusText: String,
+    onCheckBackendConnection: () -> Unit,
     onOpenRoleSheet: () -> Unit,
-    onOpenWallet: () -> Unit,
-    onOpenTopUp: () -> Unit,
-    onOpenPackages: () -> Unit,
+    onOpenSubscriptionChat: () -> Unit,
+    onOpenPlans: () -> Unit,
     onOpenMyListings: () -> Unit,
     onOpenStorefront: () -> Unit,
     onOpenAdmin: () -> Unit,
@@ -148,13 +147,13 @@ fun AccountScreen(
                             Surface(
                                 color = Color.White.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f).clickable(onClick = onOpenWallet),
+                                modifier = Modifier.weight(1f).clickable(onClick = onOpenPlans),
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    Text("رصيد المحفظة", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                                    Text("حالة الاشتراك", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
                                     Text(
-                                        text = formatSdg(wallet?.balanceCached ?: 0L),
-                                        style = MaterialTheme.typography.titleLarge,
+                                        text = activeSubscriptionName ?: "بدون باقة نشطة",
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = Color.White,
                                     )
                                 }
@@ -190,32 +189,23 @@ fun AccountScreen(
             }
         }
 
-        item { Text("المحفظة والربح والباقات", style = MaterialTheme.typography.titleMedium) }
+        item { Text("الاشتراكات والتمييز", style = MaterialTheme.typography.titleMedium) }
         item {
             AccountMenuCard(
-                icon = Icons.Filled.AccountBalanceWallet,
-                title = "المحفظة الإلكترونية وكشف الحركات",
-                subtitle = "WalletScreen • رصيد SDG + سجل Append-Only",
-                tag = "menu_wallet",
-                onClick = onOpenWallet,
-            )
-        }
-        item {
-            AccountMenuCard(
-                icon = Icons.Filled.UploadFile,
-                title = "شحن المحفظة عبر إيصال بنكك / فوري",
-                subtitle = "TopUpReceiptScreen • مرجع فريد ومنع تكرار 409",
-                tag = "menu_topup",
-                onClick = onOpenTopUp,
+                icon = Icons.Filled.ChatBubbleOutline,
+                title = "دردشة الاشتراك والإشعارات الخاصة",
+                subtitle = "غرفة خاصة بك فقط • رفع الإيصال ومتابعة الحالة داخل التطبيق",
+                tag = "menu_subscription_chat",
+                onClick = onOpenSubscriptionChat,
             )
         }
         item {
             AccountMenuCard(
                 icon = Icons.Filled.Star,
-                title = "الباقات والتمييز والمتاجر",
-                subtitle = "PackagesStoreScreen • خصم ذري مشروط بالرصيد",
-                tag = "menu_packages",
-                onClick = onOpenPackages,
+                title = "الباقات والتمييز والرفع (SDG)",
+                subtitle = "أسبوعي 3,500 • شهري 10,000 • 3 شهور 25,000 • سنوي 80,000",
+                tag = "menu_plans",
+                onClick = onOpenPlans,
             )
         }
 
@@ -243,11 +233,11 @@ fun AccountScreen(
         item {
             AccountMenuCard(
                 icon = Icons.Filled.AdminPanelSettings,
-                title = "لوحة الإدارة والمالية وسجل التدقيق",
+                title = "دخول الإدارة ومراجعة الغرف (/admin/login)",
                 subtitle = if (pendingReceiptsCount > 0) {
-                    "$pendingReceiptsCount إيصالات معلّقة • مراجعة الإيصالات والحدود وAudit Logs"
+                    "$pendingReceiptsCount طلبات معلّقة • يتطلب تسجيل دخول بصلاحية RBAC"
                 } else {
-                    "FinanceOverview • ReceiptsQueue • AuditLogs • الحدود"
+                    "مراجعة الإيصالات والغرف • التسعير • سجل التدقيق"
                 },
                 badge = if (pendingReceiptsCount > 0) "$pendingReceiptsCount" else null,
                 tag = "menu_admin",
@@ -257,8 +247,17 @@ fun AccountScreen(
         item {
             AccountMenuCard(
                 icon = Icons.Filled.Code,
+                title = "حالة ربط قاعدة البيانات (PostgreSQL API)",
+                subtitle = "$backendStatusText • اضغط لفحص الاتصال",
+                tag = "menu_db_health",
+                onClick = onCheckBackendConnection,
+            )
+        }
+        item {
+            AccountMenuCard(
+                icon = Icons.Filled.Code,
                 title = "المخطط المعماري والـ SQL والـ API",
-                subtitle = "PostgreSQL Schema + Trigger + المعاملات الذرية (ACID)",
+                subtitle = "PostgreSQL Migrations + trg_prevent_final_receipt_mutation",
                 tag = "menu_blueprint",
                 onClick = onOpenBlueprint,
             )

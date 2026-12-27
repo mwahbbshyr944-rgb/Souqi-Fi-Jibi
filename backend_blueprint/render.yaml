@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: souqi-fi-jeebi-api
+    runtime: docker
+    rootDir: backend_blueprint
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: DB_SSL
+        value: "true"
+      - key: DB_SSL_REJECT_UNAUTHORIZED
+        value: "true"
+      - key: DB_POOL_MAX
+        value: "10"
+      - key: ALLOW_DEV_HEADERS
+        value: "false"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_BOOTSTRAP_CODE
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

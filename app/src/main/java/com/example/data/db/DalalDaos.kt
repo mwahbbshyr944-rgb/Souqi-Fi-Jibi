@@ -15,8 +15,17 @@ interface UserDao {
     @Query("SELECT * FROM users WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): UserEntity?
 
+    @Query("SELECT * FROM users WHERE lower(email) = lower(:email) LIMIT 1")
+    suspend fun findByEmail(email: String): UserEntity?
+
+    @Query("SELECT COUNT(*) FROM users WHERE role = 'admin' AND passwordHash IS NOT NULL")
+    suspend fun countAdminsWithPassword(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<UserEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(user: UserEntity)
 }
 
 @Dao
@@ -27,11 +36,11 @@ interface CatalogDao {
     @Query("SELECT * FROM locations ORDER BY stateAr ASC, cityAr ASC")
     fun observeLocations(): Flow<List<LocationEntity>>
 
-    @Query("SELECT * FROM packages ORDER BY priceSdg ASC")
-    fun observePackages(): Flow<List<PackageEntity>>
+    @Query("SELECT * FROM subscription_plans ORDER BY sortOrder ASC")
+    fun observePlans(): Flow<List<SubscriptionPlanEntity>>
 
-    @Query("SELECT * FROM packages WHERE id = :id LIMIT 1")
-    suspend fun getPackageById(id: String): PackageEntity?
+    @Query("SELECT * FROM subscription_plans WHERE id = :id LIMIT 1")
+    suspend fun getPlanById(id: String): SubscriptionPlanEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategories(items: List<CategoryEntity>)
@@ -40,7 +49,10 @@ interface CatalogDao {
     suspend fun insertLocations(items: List<LocationEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertPackages(items: List<PackageEntity>)
+    suspend fun insertPlans(items: List<SubscriptionPlanEntity>)
+
+    @Update
+    suspend fun updatePlan(plan: SubscriptionPlanEntity)
 }
 
 @Dao
@@ -68,9 +80,6 @@ interface ListingDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertImages(images: List<ListingImageEntity>)
-
-    @Query("DELETE FROM listing_images WHERE listingId = :listingId")
-    suspend fun deleteImagesForListing(listingId: String)
 
     @Query("UPDATE listings SET viewCount = viewCount + 1 WHERE id = :id")
     suspend fun incrementViews(id: String)
@@ -113,39 +122,57 @@ interface ChatDao {
 }
 
 @Dao
-interface FinanceDao {
-    @Query("SELECT * FROM wallets WHERE userId = :userId LIMIT 1")
-    fun observeWallet(userId: String): Flow<WalletEntity?>
+interface SubscriptionChatDao {
+    @Query("SELECT * FROM chat_threads ORDER BY lastMessageAt DESC")
+    fun observeAllThreads(): Flow<List<ChatThreadEntity>>
 
-    @Query("SELECT * FROM wallets WHERE userId = :userId LIMIT 1")
-    suspend fun getWallet(userId: String): WalletEntity?
+    @Query("SELECT * FROM chat_threads WHERE userId = :userId LIMIT 1")
+    fun observeThreadForUser(userId: String): Flow<ChatThreadEntity?>
 
-    @Query("SELECT * FROM wallets")
-    fun observeAllWallets(): Flow<List<WalletEntity>>
+    @Query("SELECT * FROM chat_threads WHERE userId = :userId LIMIT 1")
+    suspend fun getThreadForUser(userId: String): ChatThreadEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertWallet(wallet: WalletEntity)
-
-    @Query("UPDATE wallets SET balanceCached = balanceCached + :delta, updatedAt = :at WHERE userId = :userId")
-    suspend fun creditWallet(userId: String, delta: Long, at: Long): Int
-
-    @Query("UPDATE wallets SET balanceCached = balanceCached - :amount, updatedAt = :at WHERE userId = :userId AND balanceCached >= :amount")
-    suspend fun atomicDebitWallet(userId: String, amount: Long, at: Long): Int
-
-    @Query("SELECT * FROM wallet_ledger WHERE userId = :userId ORDER BY createdAt DESC")
-    fun observeLedger(userId: String): Flow<List<WalletLedgerEntity>>
-
-    @Query("SELECT * FROM wallet_ledger ORDER BY createdAt DESC")
-    fun observeAllLedger(): Flow<List<WalletLedgerEntity>>
-
-    @Query("SELECT COUNT(*) FROM wallet_ledger WHERE referenceId = :referenceId AND direction = 'credit'")
-    suspend fun countCreditsForReference(referenceId: String): Int
+    @Query("SELECT * FROM chat_threads WHERE id = :threadId LIMIT 1")
+    suspend fun getThreadById(threadId: String): ChatThreadEntity?
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertLedger(entry: WalletLedgerEntity)
+    suspend fun insertThread(thread: ChatThreadEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertLedgerSeed(entries: List<WalletLedgerEntity>)
+    suspend fun insertThreadsSeed(threads: List<ChatThreadEntity>)
+
+    @Query("UPDATE chat_threads SET lastMessageText = :text, lastMessageAt = :at, unreadByAdmin = unreadByAdmin + :adminInc, unreadByUser = unreadByUser + :userInc WHERE id = :threadId")
+    suspend fun updateThreadPreview(threadId: String, text: String, at: Long, adminInc: Int, userInc: Int)
+
+    @Query("UPDATE chat_threads SET unreadByUser = 0 WHERE id = :threadId")
+    suspend fun markReadByUser(threadId: String)
+
+    @Query("UPDATE chat_threads SET unreadByAdmin = 0 WHERE id = :threadId")
+    suspend fun markReadByAdmin(threadId: String)
+
+    @Query("SELECT * FROM chat_messages WHERE threadId = :threadId ORDER BY createdAt ASC")
+    fun observeThreadMessages(threadId: String): Flow<List<ChatMessageEntity>>
+
+    @Query("SELECT * FROM chat_messages WHERE dedupKey = :dedupKey LIMIT 1")
+    suspend fun findMessageByDedupKey(dedupKey: String): ChatMessageEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertThreadMessage(msg: ChatMessageEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertThreadMessagesSeed(items: List<ChatMessageEntity>)
+
+    @Query("SELECT * FROM notification_deliveries WHERE dedupKey = :dedupKey LIMIT 1")
+    suspend fun getDeliveryByDedupKey(dedupKey: String): NotificationDeliveryEntity?
+
+    @Query("SELECT * FROM notification_deliveries ORDER BY deliveredAt DESC")
+    fun observeDeliveries(): Flow<List<NotificationDeliveryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDelivery(delivery: NotificationDeliveryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDeliveriesSeed(items: List<NotificationDeliveryEntity>)
 
     @Query("SELECT * FROM payment_requests ORDER BY createdAt DESC")
     fun observeAllPaymentRequests(): Flow<List<PaymentRequestEntity>>
@@ -156,11 +183,8 @@ interface FinanceDao {
     @Query("SELECT * FROM payment_requests WHERE id = :id LIMIT 1")
     suspend fun getPaymentRequest(id: String): PaymentRequestEntity?
 
-    @Query("SELECT * FROM payment_requests WHERE referenceCode = :ref LIMIT 1")
-    suspend fun findByReferenceCode(ref: String): PaymentRequestEntity?
-
-    @Query("SELECT * FROM payment_requests WHERE receiptHash = :hash LIMIT 1")
-    suspend fun findByReceiptHash(hash: String): PaymentRequestEntity?
+    @Query("SELECT * FROM payment_requests WHERE paymentChannel = :channel AND referenceNumber = :reference LIMIT 1")
+    suspend fun findByChannelAndReference(channel: String, reference: String): PaymentRequestEntity?
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPaymentRequest(req: PaymentRequestEntity)
@@ -171,17 +195,20 @@ interface FinanceDao {
     @Update
     suspend fun updatePaymentRequest(req: PaymentRequestEntity)
 
-    @Query("SELECT * FROM user_subscriptions WHERE userId = :userId ORDER BY endsAt DESC")
-    fun observeUserSubscriptions(userId: String): Flow<List<UserSubscriptionEntity>>
+    @Query("SELECT * FROM subscriptions WHERE userId = :userId ORDER BY expiresAt DESC")
+    fun observeUserSubscriptions(userId: String): Flow<List<SubscriptionEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSubscription(sub: UserSubscriptionEntity)
+    @Query("SELECT * FROM subscriptions ORDER BY expiresAt DESC")
+    fun observeAllSubscriptions(): Flow<List<SubscriptionEntity>>
 
-    @Query("SELECT * FROM listing_promotions ORDER BY startsAt DESC")
-    fun observePromotions(): Flow<List<ListingPromotionEntity>>
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertSubscription(sub: SubscriptionEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertPromotion(promo: ListingPromotionEntity)
+    @Query("SELECT * FROM listing_boosts ORDER BY startsAt DESC")
+    fun observeAllBoosts(): Flow<List<ListingBoostEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertBoost(boost: ListingBoostEntity)
 
     @Query("SELECT * FROM idempotency_keys WHERE key = :key LIMIT 1")
     suspend fun getIdempotencyKey(key: String): IdempotencyKeyEntity?
@@ -201,7 +228,7 @@ interface AdminDao {
     @Query("UPDATE reports SET status = :status WHERE id = :id")
     suspend fun updateReportStatus(id: String, status: String)
 
-    // Append-Only Audit Log: strictly INSERT and SELECT only (no UPDATE/DELETE methods)
+    // Append-Only Audit Log: strictly INSERT and SELECT only
     @Query("SELECT * FROM audit_logs ORDER BY createdAt DESC")
     fun observeAuditLogs(): Flow<List<AuditLogEntity>>
 

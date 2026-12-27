@@ -6,18 +6,31 @@ enum class UserRole(
     val descriptionAr: String,
 ) {
     GUEST("guest", "زائر", "تصفح وبحث ومشاهدة الإعلانات فقط"),
-    USER("user", "مستخدم عادي", "نشر إعلانات، مراسلة، ومحفظة إلكترونية"),
-    VERIFIED_STORE("verified_store", "متجر موثّق", "واجهة متجر، حدود أعلى، وباقات تجديد تلقائي"),
-    MODERATOR("moderator", "مشرف محتوى", "مراجعة الإعلانات والبلاغات فقط دون صلاحية مالية"),
-    ADMIN("admin", "مدير / مراجع مالي", "صلاحية كاملة مع اعتماد الإيصالات وسجل التدقيق"),
+    USER("user", "مستخدم عادي", "نشر إعلانات ومراسلة ودردشة اشتراك خاصة"),
+    VERIFIED_STORE("verified_store", "متجر موثّق", "واجهة متجر وحدود أعلى واشتراك متجدد"),
+    MODERATOR("moderator", "مشرف محتوى", "مراجعة الإعلانات والبلاغات فقط دون صلاحية اعتماد الدفع"),
+    ADMIN("admin", "مدير النظام", "صلاحية كاملة مع تسجيل دخول منفصل ومراجعة الإيصالات والغرف"),
 }
 
 object Permissions {
-    const val FINANCE_REVIEW_RECEIPTS = "finance.review_receipts"
-    const val FINANCE_OVERRIDE_AMOUNT = "finance.override_amount"
+    const val PAYMENTS_REVIEW = "payments.review"
+    const val THREADS_REVIEW = "threads.review"
+    const val PLANS_MANAGE = "plans.manage"
     const val AUDIT_EXPORT = "audit.export"
     const val LISTINGS_MODERATE = "listings.moderate"
     const val SETTINGS_MANAGE = "settings.manage"
+}
+
+enum class PaymentChannel(val labelAr: String) {
+    BANK_OF_KHARTOUM("بنك الخرطوم"),
+    MY_CASHY("ماي كاشي"),
+    BRAVO("برافو"),
+}
+
+enum class PlanKind(val code: String, val labelAr: String) {
+    SUBSCRIPTION("subscription", "اشتراك"),
+    FEATURED("featured", "تمييز منشور"),
+    BUMP("bump", "رفع منشور"),
 }
 
 enum class ListingStatus(val code: String, val labelAr: String) {
@@ -30,16 +43,23 @@ enum class ListingStatus(val code: String, val labelAr: String) {
 }
 
 enum class PaymentStatus(val code: String, val labelAr: String) {
-    PENDING_REVIEW("pending_review", "قيد المراجعة المالية"),
-    APPROVED("approved", "تم الاعتماد والشحن"),
-    REJECTED("rejected", "مرفوض نهائياً"),
+    PENDING_REVIEW("pending_review", "قيد المراجعة"),
+    APPROVED("approved", "مقبول"),
+    REJECTED("rejected", "مرفوض"),
 }
 
-enum class PackageType(val code: String, val labelAr: String) {
-    FEATURED("featured", "تمييز / تثبيت إعلان"),
-    BUMP("bump", "رفع / تجديد"),
-    STORE("store", "باقة متجر"),
-    BANNER("banner", "بنر / رعاية"),
+data class AdminSession(
+    val userId: String,
+    val fullName: String,
+    val email: String,
+    val role: String,
+    val permissions: Set<String>,
+    val tokenPreview: String,
+    val issuedAtMs: Long,
+    val expiresAtMs: Long,
+) {
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean = nowMs >= expiresAtMs
+    fun hasPermission(perm: String): Boolean = permissions.contains(perm)
 }
 
 sealed interface TxResult<out T> {
@@ -48,8 +68,8 @@ sealed interface TxResult<out T> {
 }
 
 fun formatSdg(amount: Long): String {
-    val formatted = "%,d".format(amount)
-    return "$formatted ج.س"
+    val formatted = "%,d".format(java.util.Locale.ENGLISH, amount)
+    return "$formatted SDG"
 }
 
 fun formatRelativeArabic(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {

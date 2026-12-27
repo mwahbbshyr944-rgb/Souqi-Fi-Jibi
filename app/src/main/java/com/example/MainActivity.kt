@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -59,6 +58,7 @@ import com.example.ui.components.SouqiBrandEmblem
 import com.example.ui.components.SouqiSplashOverlay
 import com.example.ui.screens.AccountScreen
 import com.example.ui.screens.AdminHubScreen
+import com.example.ui.screens.AdminLoginScreen
 import com.example.ui.screens.ArchitectureBlueprintScreen
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.ChatRoomScreen
@@ -66,13 +66,11 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.InboxScreen
 import com.example.ui.screens.ListingDetailScreen
 import com.example.ui.screens.MyListingsScreen
-import com.example.ui.screens.PackagesStoreScreen
-import com.example.ui.screens.PaymentReceiptDetailScreen
+import com.example.ui.screens.PlansScreen
 import com.example.ui.screens.PostAdScreen
+import com.example.ui.screens.PrivateSubscriptionChatScreen
 import com.example.ui.screens.SearchResultsScreen
 import com.example.ui.screens.StorefrontScreen
-import com.example.ui.screens.TopUpReceiptScreen
-import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.StatusApproved
 import com.example.ui.theme.StatusRejected
@@ -108,21 +106,24 @@ fun DalalApp(vm: DalalViewModel = viewModel()) {
     val roleSheetOpen by vm.roleSheetOpen.collectAsStateWithLifecycle()
     val selectedState by vm.selectedState.collectAsStateWithLifecycle()
     val lowDataMode by vm.lowDataMode.collectAsStateWithLifecycle()
+    val adminSession by vm.adminSession.collectAsStateWithLifecycle()
+    val needsAdminSetup by vm.needsAdminSetup.collectAsStateWithLifecycle()
+    val backendHealth by vm.backendHealth.collectAsStateWithLifecycle()
 
     val users by vm.users.collectAsStateWithLifecycle()
     val currentUserId by vm.currentUserId.collectAsStateWithLifecycle()
     val currentUser = remember(users, currentUserId) { users.firstOrNull { it.id == currentUserId } }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val locations by vm.locations.collectAsStateWithLifecycle()
-    val packages by vm.packages.collectAsStateWithLifecycle()
+    val plans by vm.plans.collectAsStateWithLifecycle()
     val listings by vm.listings.collectAsStateWithLifecycle()
     val conversations by vm.conversations.collectAsStateWithLifecycle()
+    val allChatThreads by vm.allChatThreads.collectAsStateWithLifecycle()
+    val currentChatThread by vm.currentChatThread.collectAsStateWithLifecycle()
+    val currentThreadMessages by vm.currentThreadMessages.collectAsStateWithLifecycle()
     val allPayments by vm.allPaymentRequests.collectAsStateWithLifecycle()
     val userPayments by vm.currentUserPayments.collectAsStateWithLifecycle()
-    val allLedger by vm.allLedger.collectAsStateWithLifecycle()
-    val userLedger by vm.currentLedger.collectAsStateWithLifecycle()
-    val allWallets by vm.allWallets.collectAsStateWithLifecycle()
-    val currentWallet by vm.currentWallet.collectAsStateWithLifecycle()
+    val allSubs by vm.allSubscriptions.collectAsStateWithLifecycle()
     val currentSubs by vm.currentSubscriptions.collectAsStateWithLifecycle()
     val reports by vm.reports.collectAsStateWithLifecycle()
     val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
@@ -136,6 +137,9 @@ fun DalalApp(vm: DalalViewModel = viewModel()) {
     }
     val myActiveCount = remember(myListings) {
         myListings.count { it.status == ListingStatus.ACTIVE.code }
+    }
+    val activeSubName = remember(currentSubs) {
+        currentSubs.firstOrNull { it.status == "active" }?.planNameAr
     }
 
     LaunchedEffect(Unit) {
@@ -238,7 +242,6 @@ fun DalalApp(vm: DalalViewModel = viewModel()) {
                         when (val route = currentRoute) {
                             DalalRoute.Home -> HomeScreen(
                                 currentUser = currentUser,
-                                wallet = currentWallet,
                                 categories = categories,
                                 listings = listings,
                                 selectedState = selectedState,
@@ -251,8 +254,8 @@ fun DalalApp(vm: DalalViewModel = viewModel()) {
                                     vm.navigate(DalalRoute.ListingDetail(id))
                                 },
                                 onOpenRoleSheet = { vm.setRoleSheetOpen(true) },
-                                onOpenWallet = { vm.navigate(DalalRoute.Wallet) },
-                                onOpenPackages = { vm.navigate(DalalRoute.PackagesStore()) },
+                                onOpenSubscriptionChat = { vm.openMySubscriptionChat() },
+                                onOpenPackages = { vm.navigate(DalalRoute.Plans()) },
                                 onOpenAdmin = { vm.navigate(DalalRoute.AdminHub) },
                                 onToggleLowData = vm::toggleLowDataMode,
                             )
@@ -304,13 +307,14 @@ fun DalalApp(vm: DalalViewModel = viewModel()) {
 
                             DalalRoute.Account -> AccountScreen(
                                 currentUser = currentUser,
-                                wallet = currentWallet,
+                                activeSubscriptionName = activeSubName,
                                 pendingReceiptsCount = pendingReceiptsCount,
                                 myActiveCount = myActiveCount,
+                                backendStatusText = backendHealth.messageAr,
+                                onCheckBackendConnection = vm::checkBackendConnection,
                                 onOpenRoleSheet = { vm.setRoleSheetOpen(true) },
-                                onOpenWallet = { vm.navigate(DalalRoute.Wallet) },
-                                onOpenTopUp = { vm.navigate(DalalRoute.TopUpReceipt) },
-                                onOpenPackages = { vm.navigate(DalalRoute.PackagesStore()) },
+                                onOpenSubscriptionChat = { vm.openMySubscriptionChat() },
+                                onOpenPlans = { vm.navigate(DalalRoute.Plans()) },
                                 onOpenMyListings = { vm.navigate(DalalRoute.MyListings) },
                                 onOpenStorefront = { vm.navigate(DalalRoute.Storefront("u_store")) },
                                 onOpenAdmin = { vm.navigate(DalalRoute.AdminHub) },
@@ -342,7 +346,7 @@ fun DalalApp(vm: DalalViewModel = viewModel()) {
                                         onChatSeller = { vm.startChatForListing(listing) },
                                         onOpenStorefront = { sellerId -> vm.navigate(DalalRoute.Storefront(sellerId)) },
                                         onBumpListing = { vm.bumpListing(listing.id) },
-                                        onPromoteListing = { vm.navigate(DalalRoute.PackagesStore(listing.id)) },
+                                        onPromoteListing = { vm.navigate(DalalRoute.Plans(listing.id)) },
                                         onMarkSold = { vm.markListingStatus(listing.id, ListingStatus.SOLD) },
                                     )
                                 }
@@ -368,7 +372,7 @@ fun DalalApp(vm: DalalViewModel = viewModel()) {
                                 onBack = { vm.popBack() },
                                 onOpenListing = { id -> vm.navigate(DalalRoute.ListingDetail(id)) },
                                 onBump = vm::bumpListing,
-                                onPromote = { id -> vm.navigate(DalalRoute.PackagesStore(id)) },
+                                onPromote = { id -> vm.navigate(DalalRoute.Plans(id)) },
                                 onMarkSold = { id -> vm.markListingStatus(id, ListingStatus.SOLD) },
                             )
 
@@ -379,59 +383,63 @@ fun DalalApp(vm: DalalViewModel = viewModel()) {
                                 onOpenListing = { id -> vm.navigate(DalalRoute.ListingDetail(id)) },
                             )
 
-                            DalalRoute.Wallet -> WalletScreen(
-                                wallet = currentWallet,
-                                ledger = userLedger,
-                                payments = userPayments,
-                                subscriptions = currentSubs,
+                            is DalalRoute.Plans -> PlansScreen(
+                                plans = plans,
+                                activeSubscriptions = currentSubs.filter { it.status == "active" },
+                                targetListingId = route.targetListingId,
                                 onBack = { vm.popBack() },
-                                onOpenTopUp = { vm.navigate(DalalRoute.TopUpReceipt) },
-                                onOpenPackages = { vm.navigate(DalalRoute.PackagesStore()) },
-                                onOpenReceiptDetail = { id -> vm.navigate(DalalRoute.ReceiptDetail(id)) },
-                            )
-
-                            DalalRoute.TopUpReceipt -> TopUpReceiptScreen(
-                                onBack = { vm.popBack() },
-                                onCompressPhoto = vm::compressPhoto,
-                                onSubmit = { bank, hint, ref, amt, uri, hash ->
-                                    vm.submitBankakReceipt(bank, hint, ref, amt, uri, hash) { created ->
-                                        vm.popBack()
-                                        vm.navigate(DalalRoute.ReceiptDetail(created.id))
-                                    }
+                                onSelectPlanForChat = { plan ->
+                                    vm.openMySubscriptionChat(plan.id, route.targetListingId)
                                 },
                             )
 
-                            is DalalRoute.ReceiptDetail -> {
-                                val req = allPayments.firstOrNull { it.id == route.requestId }
-                                if (req != null) {
-                                    PaymentReceiptDetailScreen(request = req, onBack = { vm.popBack() })
-                                }
-                            }
-
-                            is DalalRoute.PackagesStore -> PackagesStoreScreen(
-                                packages = packages,
-                                wallet = currentWallet,
+                            is DalalRoute.SubscriptionChat -> PrivateSubscriptionChatScreen(
+                                currentUserName = currentUser?.fullName ?: "المستخدم",
+                                thread = currentChatThread,
+                                messages = currentThreadMessages,
+                                myPayments = userPayments,
+                                plans = plans,
                                 myListings = myListings,
-                                initialTargetListingId = route.targetListingId,
+                                preselectedPlanId = route.preselectedPlanId,
+                                targetListingId = route.targetListingId,
                                 onBack = { vm.popBack() },
-                                onOpenTopUp = { vm.navigate(DalalRoute.TopUpReceipt) },
-                                onPurchase = { pkgId, lstId -> vm.purchasePackage(pkgId, lstId) },
+                                onCompressPhoto = vm::compressPhoto,
+                                onSubmitPaymentRequest = { planId, channel, ref, amt, key, hash, listingId, done ->
+                                    vm.submitPaymentRequest(planId, channel, ref, amt, key, hash, listingId) {
+                                        done()
+                                    }
+                                },
+                                onSendMessage = vm::sendUserThreadMessage,
+                            )
+
+                            DalalRoute.AdminLogin -> AdminLoginScreen(
+                                needsFirstRunSetup = needsAdminSetup,
+                                onBack = { vm.popBack() },
+                                onSetupAdmin = { email, name, pwd, done -> vm.setupAdmin(email, name, pwd, done) },
+                                onLoginAdmin = { email, pwd, done -> vm.loginAdmin(email, pwd, done) },
                             )
 
                             DalalRoute.AdminHub -> AdminHubScreen(
-                                currentUser = currentUser,
+                                adminSession = adminSession,
                                 users = users,
+                                chatThreads = allChatThreads,
                                 paymentRequests = allPayments,
-                                allLedger = allLedger,
-                                allWallets = allWallets,
+                                subscriptions = allSubs,
+                                plans = plans,
                                 listings = listings,
                                 reports = reports,
                                 auditLogs = auditLogs,
                                 settings = settings,
+                                observeThreadMessages = vm::observeThreadMessages,
+                                onMarkThreadReadByAdmin = vm::markThreadReadByAdmin,
+                                onSendAdminReply = vm::sendAdminThreadReply,
                                 onBack = { vm.popBack() },
-                                onOpenRoleSheet = { vm.setRoleSheetOpen(true) },
-                                onApproveReceipt = vm::approveReceipt,
-                                onRejectReceipt = vm::rejectReceipt,
+                                onRequireLogin = { vm.navigate(DalalRoute.AdminLogin) },
+                                onRefreshSession = vm::refreshAdminSession,
+                                onLogout = vm::logoutAdmin,
+                                onApproveRequest = vm::approvePaymentRequest,
+                                onRejectRequest = vm::rejectPaymentRequest,
+                                onUpdatePlanPrice = vm::updatePlanPrice,
                                 onModerateListing = vm::markListingStatus,
                                 onResolveReport = vm::resolveReport,
                                 onUpdateSetting = vm::updateSetting,

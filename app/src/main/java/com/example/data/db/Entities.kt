@@ -9,6 +9,8 @@ data class UserEntity(
     @PrimaryKey val id: String,
     val fullName: String,
     val phone: String,
+    val email: String? = null,
+    val passwordHash: String? = null,
     val role: String,
     val permissionsCsv: String,
     val storeName: String? = null,
@@ -121,55 +123,61 @@ data class MessageEntity(
     val createdAt: Long,
 )
 
-@Entity(tableName = "packages")
-data class PackageEntity(
+@Entity(tableName = "subscription_plans")
+data class SubscriptionPlanEntity(
     @PrimaryKey val id: String,
     val code: String,
-    val type: String,
+    val kind: String, // subscription | featured | bump
     val nameAr: String,
     val descriptionAr: String,
     val priceSdg: Long,
     val durationDays: Int,
-    val maxActiveListings: Int,
-    val maxImagesPerListing: Int,
-    val autoRenew: Boolean,
-    val isPopular: Boolean = false,
-)
-
-@Entity(tableName = "wallets")
-data class WalletEntity(
-    @PrimaryKey val userId: String,
-    val balanceCached: Long,
-    val currency: String = "SDG",
-    val updatedAt: Long,
+    val isOneTime: Boolean = false,
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0,
 )
 
 @Entity(
-    tableName = "wallet_ledger",
+    tableName = "subscriptions",
     indices = [
         Index(value = ["userId"]),
-        Index(value = ["referenceId"]),
-        Index(value = ["idempotencyKey"], unique = true),
+        Index(value = ["paymentRequestId"], unique = true),
     ],
 )
-data class WalletLedgerEntity(
+data class SubscriptionEntity(
     @PrimaryKey val id: String,
     val userId: String,
-    val direction: String, // "credit" | "debit"
-    val amountSdg: Long,
-    val balanceAfter: Long,
-    val entryType: String, // "bankak_topup" | "package_purchase" | "promotion_featured" | "bump"
-    val referenceId: String,
-    val descriptionAr: String,
-    val idempotencyKey: String,
-    val createdAt: Long,
+    val planId: String,
+    val planNameAr: String,
+    val paymentRequestId: String,
+    val status: String, // active | expired | cancelled
+    val startsAt: Long,
+    val expiresAt: Long,
+)
+
+@Entity(
+    tableName = "listing_boosts",
+    indices = [
+        Index(value = ["listingId"]),
+        Index(value = ["paymentRequestId"], unique = true),
+    ],
+)
+data class ListingBoostEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val listingId: String,
+    val planId: String,
+    val paymentRequestId: String,
+    val kind: String, // featured | bump
+    val startsAt: Long,
+    val expiresAt: Long?,
 )
 
 @Entity(
     tableName = "payment_requests",
     indices = [
-        Index(value = ["referenceCode"], unique = true),
-        Index(value = ["receiptHash"], unique = true),
+        Index(value = ["paymentChannel", "referenceNumber"], unique = true),
+        Index(value = ["idempotencyKey"], unique = true),
         Index(value = ["userId"]),
         Index(value = ["status"]),
     ],
@@ -178,45 +186,75 @@ data class PaymentRequestEntity(
     @PrimaryKey val id: String,
     val userId: String,
     val userName: String,
-    val bankName: String,
-    val accountHint: String,
-    val referenceCode: String,
+    val planId: String,
+    val planNameAr: String,
+    val targetListingId: String? = null,
+    val threadId: String,
+    val paymentChannel: String, // بنك الخرطوم | ماي كاشي | برافو
+    val referenceNumber: String,
     val amountSdg: Long,
-    val approvedAmountSdg: Long? = null,
     val receiptUriOrKey: String,
-    val receiptHash: String,
+    val receiptSha256: String,
     val status: String, // pending_review | approved | rejected
     val rejectionReason: String? = null,
-    val reviewNote: String? = null,
     val reviewedBy: String? = null,
     val reviewedAt: Long? = null,
     val createdAt: Long,
     val idempotencyKey: String,
 )
 
-@Entity(tableName = "user_subscriptions")
-data class UserSubscriptionEntity(
+@Entity(
+    tableName = "chat_threads",
+    indices = [Index(value = ["userId"], unique = true)],
+)
+data class ChatThreadEntity(
     @PrimaryKey val id: String,
     val userId: String,
-    val packageId: String,
-    val packageNameAr: String,
-    val maxActiveListings: Int,
-    val maxImagesPerListing: Int,
-    val autoRenew: Boolean,
-    val status: String, // active | expired
-    val startsAt: Long,
-    val endsAt: Long,
+    val userName: String,
+    val subjectAr: String = "دردشة الاشتراك والإشعارات",
+    val lastMessageText: String,
+    val lastMessageAt: Long,
+    val unreadByUser: Int = 0,
+    val unreadByAdmin: Int = 0,
 )
 
-@Entity(tableName = "listing_promotions")
-data class ListingPromotionEntity(
+@Entity(
+    tableName = "chat_messages",
+    indices = [
+        Index(value = ["threadId"]),
+        Index(value = ["dedupKey"], unique = true),
+    ],
+)
+data class ChatMessageEntity(
     @PrimaryKey val id: String,
-    val listingId: String,
+    val threadId: String,
+    val senderId: String?,
+    val senderRole: String, // user | admin | system
+    val paymentRequestId: String? = null,
+    val statusBadge: String? = null, // pending_review | approved | rejected
+    val body: String,
+    val attachmentKey: String? = null,
+    val dedupKey: String,
+    val createdAt: Long,
+)
+
+@Entity(
+    tableName = "notification_deliveries",
+    indices = [
+        Index(value = ["dedupKey"], unique = true),
+        Index(value = ["userId"]),
+    ],
+)
+data class NotificationDeliveryEntity(
+    @PrimaryKey val id: String,
+    val dedupKey: String,
+    val idempotencyKey: String? = null,
     val userId: String,
-    val packageType: String, // featured | bump | banner
-    val startsAt: Long,
-    val endsAt: Long,
-    val active: Boolean = true,
+    val threadId: String,
+    val paymentRequestId: String? = null,
+    val eventType: String, // payment_submitted | payment_approved | payment_rejected | admin_reply
+    val chatMessageId: String,
+    val deliveredAt: Long,
 )
 
 @Entity(tableName = "reports")
@@ -236,7 +274,7 @@ data class ReportEntity(
 )
 data class AuditLogEntity(
     @PrimaryKey val id: String,
-    val actorId: String,
+    val actorId: String?,
     val actorName: String,
     val actorRole: String,
     val action: String,

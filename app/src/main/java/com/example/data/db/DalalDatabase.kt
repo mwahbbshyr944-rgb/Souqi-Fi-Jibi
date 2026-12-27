@@ -14,18 +14,19 @@ import androidx.room.RoomDatabase
         ListingImageEntity::class,
         ConversationEntity::class,
         MessageEntity::class,
-        PackageEntity::class,
-        WalletEntity::class,
-        WalletLedgerEntity::class,
+        SubscriptionPlanEntity::class,
+        SubscriptionEntity::class,
+        ListingBoostEntity::class,
         PaymentRequestEntity::class,
-        UserSubscriptionEntity::class,
-        ListingPromotionEntity::class,
+        ChatThreadEntity::class,
+        ChatMessageEntity::class,
+        NotificationDeliveryEntity::class,
         ReportEntity::class,
         AuditLogEntity::class,
         IdempotencyKeyEntity::class,
         AppSettingEntity::class,
     ],
-    version = 1,
+    version = 3,
     exportSchema = false,
 )
 abstract class DalalDatabase : RoomDatabase() {
@@ -33,7 +34,7 @@ abstract class DalalDatabase : RoomDatabase() {
     abstract fun catalogDao(): CatalogDao
     abstract fun listingDao(): ListingDao
     abstract fun chatDao(): ChatDao
-    abstract fun financeDao(): FinanceDao
+    abstract fun subscriptionChatDao(): SubscriptionChatDao
     abstract fun adminDao(): AdminDao
 
     companion object {
