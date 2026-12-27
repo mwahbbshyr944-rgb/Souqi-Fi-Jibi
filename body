@@ -1,0 +1,7 @@
+{
+  "purpose": "subscription",
+  "planCode": "monthly",
+  "paymentChannel": "bank_of_khartoum",
+  "referenceNumber": "BOK-998877",
+  "receiptUrl": "https://example.com/receipt.jpg"
+}
