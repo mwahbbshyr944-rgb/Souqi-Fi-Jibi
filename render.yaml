@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: souqi-fi-jeebi-api
+    runtime: docker
+    rootDir: backend_blueprint
+    dockerfilePath: Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: DATABASE_URL
+        sync: false
+        
